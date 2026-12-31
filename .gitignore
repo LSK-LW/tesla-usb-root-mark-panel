@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+backups/
+car/dist/
+rootssh_runtime/
+.DS_Store
+*.tmp
+
+# 本地 Python 运行时与构建产物（安装包由 scripts/build_installers.py 生成）
+runtime/
+dist/
+
+# 本地备份文件与运行日志
+*.bak
+*.bak-*
+*.log
