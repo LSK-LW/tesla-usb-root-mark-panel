@@ -101,8 +101,10 @@
 - `restore.sh` 增加 `BT_TARGET` 自动判定：`/dev/ttyBtTcu` 存在 → `bluez-tcu`；否则 `BTQC6595:00` 存在 → `bluez-qca`
   （btattach 已有该分支：`-B /dev/ttyBT -P qca2` + `gnnv20.bin` / `gnbtfw20.tlv`）；否则 `bluez-bcm`。
   可用 `ALLPLAY_BT_TYPE` 显式覆盖。切换前先 `umount` 旧覆盖层，避免上一轮失败残留继续生效。
-- 单控制器车型（本车只有 hci0）需 `ALLPLAY_BT_SEAT=front`：包默认 `rear`，rootd 会一直报
-  `no matching BlueZ BR/EDR adapter, will retry`。`mark-apps.sh` 在这类硬件上自动带上该变量。
+- 适配器座位（front / rear）也自动判定：`BT_SEAT` 默认按 `/sys/class/bluetooth/hci*` 数量决定 ——
+  只有 1 个控制器时用 `front`，多个时沿用包默认的 `rear`。原包里写死 `rear`，单控制器车 rootd 会一直报
+  `no matching BlueZ BR/EDR adapter, will retry`（AllPlay 界面点不进去）。`mark-apps.sh` 另外显式传
+  `ALLPLAY_BT_SEAT=front` 兜底，`autorestore.sh` 开机调用时不带变量也能走对。
 - `mark-apps.sh` 增加前置闸门：检测到 `BTQC6595` 而 `restore.sh` 不支持 `ALLPLAY_BT_TYPE`（老包）时**直接拒绝**，
   打印原因并返回 1，不改动任何文件 —— 不会再出现「点了启动 → 蓝牙断十几分钟」。
 
