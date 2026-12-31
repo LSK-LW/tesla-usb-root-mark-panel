@@ -1239,7 +1239,7 @@ def _kit_remote_script(ver: str) -> str:
         "chmod +x " + chmod_list + " 2>/dev/null || true",
         'if [ ! -f /var/car-menu/mark-apps-bundle/sites.conf ] && [ -f /var/car-menu/mark-apps-bundle/sites.conf.default ]; then',
         '  cp -f /var/car-menu/mark-apps-bundle/sites.conf.default /var/car-menu/mark-apps-bundle/sites.conf',
-        '  echo "  + 已写入默认 sites.conf（2026.26.200.11 偏移表）"',
+        '  echo "  + 已写入默认 sites.conf（固件 2026.26.300.12 偏移表；换固件请点「适配当前固件」）"',
         "fi",
         seeds,
         "printf '%s\\n' " + rsk.shq(ver) + " > " + CAR_KIT_MARKER,
