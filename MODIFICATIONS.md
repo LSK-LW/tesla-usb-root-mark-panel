@@ -89,6 +89,29 @@
 - ⚠️ `restore.sh` 会把前排蓝牙栈从 `qca-tcu` 切到 `bluez-tcu`，切换期间**手机钥匙 / 蓝牙电话短暂不可用**；
   面板只提供按钮，不会替你自动点。
 
+### 7.1 前蓝牙栈按硬件选（300.12 包默认写死 bluez-tcu 的坑）
+
+`restore.sh` 原文把 `/usr/bin/bt-type` 无条件覆盖成 `bluez-tcu`，而 btd 与 btattach 的 `bluez-tcu)` 分支都要求
+`/dev/ttyBtTcu`（TCU 主板专有的 BT UART）。INFOZ 车机的前蓝牙是 **QCA6595 平台设备**（`/sys/bus/platform/devices/BTQC6595:00`，
+`bt-type` 原厂输出 `qca`，`/dev/ttyBT -> ttyS4`），没有 `ttyBtTcu` → btd 与 btattach 双双 `exit 1`，
+`/var/run/btd/bt-front` 永不出��，脚本回滚后还会残留 bluez 覆盖层，**前排蓝牙/手机钥匙直接中断**。
+
+修法（本仓库已落地）：
+
+- `restore.sh` 增加 `BT_TARGET` 自动判定：`/dev/ttyBtTcu` 存在 → `bluez-tcu`；否则 `BTQC6595:00` 存在 → `bluez-qca`
+  （btattach 已有该分支：`-B /dev/ttyBT -P qca2` + `gnnv20.bin` / `gnbtfw20.tlv`）；否则 `bluez-bcm`。
+  可用 `ALLPLAY_BT_TYPE` 显式覆盖。切换前先 `umount` 旧覆盖层，避免上一轮失败残留继续生效。
+- 单控制器车型（本车只有 hci0）需 `ALLPLAY_BT_SEAT=front`：包默认 `rear`，rootd 会一直报
+  `no matching BlueZ BR/EDR adapter, will retry`。`mark-apps.sh` 在这类硬件上自动带上该变量。
+- `mark-apps.sh` 增加前置闸门：检测到 `BTQC6595` 而 `restore.sh` 不支持 `ALLPLAY_BT_TYPE`（老包）时**直接拒绝**，
+  打印原因并返回 1，不改动任何文件 —— 不会再出现「点了启动 → 蓝牙断十几分钟」。
+
+实测（本车，2026-12-31）：`BT type: bluez-qca`、`bt-front=hci0`、`rootd: selected hci0 (front, BR/EDR)`、
+`CarPlay Bluetooth advertising enabled on hci0`、`launcher injected into QtCar pid=…`、进程 4/4。
+BlueZ 侧度量：`bluetoothctl show` → `Controller 4C:FC:AA:8E:77:BA`，`Powered: yes`。
+注意：Synergy 栈的配对库（`/var/lib/btd/bt_devices.xml`，含手机钥匙条目）**不能**直接迁移到 BlueZ，
+iPhone 需在 AllPlay 里重新配对一次；回滚后原生配对库会从 `.allplay-synergy-bt_devices.xml` 还原。
+
 ## 8. 「重启 + 插 U 盘」真正能跑完的自动恢复
 
 这条链路原先有两个致命 bug，导致「面板显示开着、实际没恢复」：

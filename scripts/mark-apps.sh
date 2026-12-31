@@ -712,10 +712,29 @@ feature_on(){
                    echo "!! libAllPlayView.so 哈希不符：${lib:-缺失}"; echo "   期望 $APNEW_LIB_SHA"; return 1
                  fi
                  echo "   库校验 OK（libAllPlayView.so = 按 300.12 重定位版）"
+                 # 前蓝牙栈按硬件选：TCU 车走包默认的 bluez-tcu，INFOZ QCA6595 必须走 bluez-qca。
+                 # 若 restore.sh 还不支持 ALLPLAY_BT_TYPE（老包），直接拒绝——否则它会把 bt-type
+                 # 写死成 bluez-tcu，而本车没有 /dev/ttyBtTcu，btd 与 btattach 双双 exit 1，前排蓝牙中断。
+                 ap_bt=""
+                 if [ -d /sys/bus/platform/devices/BTQC6595:00 ]; then
+                   if grep -q 'ALLPLAY_BT_TYPE' "$APNEW/restore.sh" 2>/dev/null; then
+                     ap_bt=bluez-qca
+                   else
+                     echo "!! 本车前蓝牙是 QCA6595（无 /dev/ttyBtTcu），而 $APNEW/restore.sh 不支持 ALLPLAY_BT_TYPE"
+                     echo "   照原样跑会把 /usr/bin/bt-type 覆盖成 bluez-tcu → btd 起不来、前排蓝牙中断。已取消，未改动任何文件。"
+                     echo "   修法：换成支持 ALLPLAY_BT_TYPE 的 restore.sh（见 MODIFICATIONS.md 第 7 节）。"
+                     return 1
+                   fi
+                 fi
                  allplay_kill_old
                  echo "   已停旧版并清理 /tmp/allplay-tesla"
                  mkdir -p "$APNEW"; : > "$APNEW_FLAG"
-                 sh "$APNEW/restore.sh" 2>&1 | tail -12
+                 if [ -n "$ap_bt" ]; then
+                   echo "   前蓝牙按硬件选栈：$ap_bt（本车无 TCU，单控制器 hci0）"
+                   ALLPLAY_BT_TYPE="$ap_bt" ALLPLAY_BT_SEAT=front sh "$APNEW/restore.sh" 2>&1 | tail -14
+                 else
+                   sh "$APNEW/restore.sh" 2>&1 | tail -12
+                 fi
                  sleep 4
                  if allplay_verify; then
                    echo "   开机自启已登记（$APNEW_FLAG），重启后 autorestore.sh 会自动 restore"
