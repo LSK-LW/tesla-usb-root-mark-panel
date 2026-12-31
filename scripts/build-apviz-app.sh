@@ -63,5 +63,5 @@ cp -f "$B/apviz-modelsd" "$MM_HOME/bin/apviz-modelsd"
 chmod 755 "$MM_HOME/bin/apviz-modelsd"
 sh "$MM_HOME/scripts/start.sh"
 sleep 3
-echo "[apviz-build] 完成：$(pgrep -x apviz-modelsd | head -1)"
+echo "[apviz-build] 完成：$(pidof apviz-modelsd | head -1)"
 tail -6 /run/thirdparty/apviz-models/log

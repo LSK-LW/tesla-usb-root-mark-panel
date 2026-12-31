@@ -87,11 +87,13 @@ Tesla-USB-Root/
 └─ ...
 ```
 
+> **⚠️ 老版本请务必升级（v1.0.6 / v1.0.9）**：如果你用的是 **v1.0.5 或更早** 的安装包，在面板里点「安装 / 启用应用商店」可能**完全没有反应**（旧版只要找不到车机配置表就把所有安装按钮静默禁用），并且车机端 `sites.conf` 解析有 bug 会导致「缺少副本」装不上。请重新下载最新版压缩包覆盖安装；面板右上角新增「检查更新」按钮，有新版本会自动提示。升级后首次进「③ 应用与快捷开关」会自动重新推送车机端脚本，**不会覆盖你车上的自定义偏移表**。
+
 ### 2. 依赖
 
 使用发布包时**无需 pip、无需联网安装任何库**：Windows 包已内嵌官方 Python 3.12.9 与 `asyncssh / cryptography / cffi` 离线依赖；macOS 包已内嵌 `asyncssh / cryptography / cffi`（universal2 + Python 3.9~3.15 各版本后端，含系统自带 Python 3.9.6），只需系统 Python 3.9+。
 
-- Windows：直接用 `Tesla-Mark-Panel-Windows-v1.0.5.zip`，免装 Python。
+- Windows：直接用 `Tesla-Mark-Panel-Windows-v1.0.9.zip`，免装 Python。
 - macOS：系统自带或 <https://www.python.org/downloads/macos/>；首次双击 `.app` 如被拦截，右键 → 打开 → 打开。
 
 ### 3. 一键打开
@@ -104,8 +106,8 @@ Tesla-USB-Root/
 
 | 系统              | 一键安装                                                                                      | 说明                                                                                    |
 | --------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Windows 10 / 11（**免装 Python / pip，推荐**） | 下载 `Tesla-Mark-Panel-Windows-v1.0.5.zip`（约 16.4 MB）→ 解压 → 双击 `Tesla-Mark-Panel\INSTALL-Windows.bat` | 内嵌官方 Windows 嵌入式 Python 3.12.9 与 `asyncssh/cryptography/cffi` 离线依赖，装到 `%LOCALAPPDATA%\Tesla-Mark-Panel`，创建桌面/开始菜单图标并立即启动；ARC 10 模型进软件「⑦ 车辆模型」一键在线安装/删除 |
-| macOS | 打开 `Tesla-Mark-Panel-Mac-v1.0.5.dmg`（约 13 MB），把 `Tesla Mark Panel.app` 拖进「应用程序」，或双击 `INSTALL-Mac.command` | 真正的 `.app` 应用包，内置 `asyncssh/cryptography/cffi` 离线依赖（universal2，Python 3.9~3.15，含系统自带 3.9.6），双击直接启动面板并打开浏览器，无需终端；需系统 Python 3.9+；ARC 10 模型同样在软件内一键在线安装/删除 |
+| Windows 10 / 11（**免装 Python / pip，推荐**） | 下载 `Tesla-Mark-Panel-Windows-v1.0.9.zip`（约 16.4 MB）→ 解压 → 双击 `Tesla-Mark-Panel\INSTALL-Windows.bat` | 内嵌官方 Windows 嵌入式 Python 3.12.9 与 `asyncssh/cryptography/cffi` 离线依赖，装到 `%LOCALAPPDATA%\Tesla-Mark-Panel`，创建桌面/开始菜单图标并立即启动；ARC 10 模型进软件「⑦ 车辆模型」一键在线安装/删除 |
+| macOS | 打开 `Tesla-Mark-Panel-Mac-v1.0.9.dmg`（约 13 MB），把 `Tesla Mark Panel.app` 拖进「应用程序」，或双击 `INSTALL-Mac.command` | 真正的 `.app` 应用包，内置 `asyncssh/cryptography/cffi` 离线依赖（universal2，Python 3.9~3.15，含系统自带 3.9.6），双击直接启动面板并打开浏览器，无需终端；需系统 Python 3.9+；ARC 10 模型同样在软件内一键在线安装/删除 |
 
 > **Windows 打不开 / 闪退排查（v1.0.3 已修复）**：① 旧版单文件安装器需要系统 Python 3.9+，新版已内嵌官方 Python 3.12.9，无需预装；② 启动前自动清空 `PYTHONHOME` / `PYTHONPATH`，避免与已装 Python 冲突；③ 批处理统一 UTF-8 BOM，修复中文目录乱码；④ 被 SmartScreen 拦截时点「更多信息 → 仍要运行」；⑤ 启动日志在 `%TEMP%\TeslaMarkPanel-launch.log`。  
 > **关于安装包与模型安装**：安装包只含程序本体与运行环境，不含 82 MB 编译工具链、47.5 MB 模型包与大量预览图；在软件「⑦ 车辆模型」点 **「在线安装 ARC 10 模型」** 或 **「删除 ARC 10 模型」** 即可自己安装/卸载 Model 3 / Model Y 各 10 款。车机定制版「车辆模型」App 由维护端直接部署进车机应用，用户端**不需要编译工具链、不需要自行编译安装**。  

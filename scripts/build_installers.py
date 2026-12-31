@@ -5,7 +5,7 @@
 产物（默认写到 ../dist）：
   Tesla-Mark-Panel-Setup-Windows.bat   Windows 透明引导安装器（无 base64/EncodedCommand，自动拉取免 Python 完整包）
   Tesla-Mark-Panel-Windows-NoPython.zip Windows 免 Python 完整包（内嵌官方嵌入式 Python 3.12.9）
-  Tesla-Mark-Panel-Assets-v1.0.5.zip    可选大体积资源包（ARC10 离线包 / 预览图 / 编译工具链）
+  Tesla-Mark-Panel-Assets-v1.0.9.zip    可选大体积资源包（ARC10 离线包 / 预览图 / 编译工具链）
   Tesla Mark Panel.app                 macOS 应用包
   INSTALL-Mac.command                  macOS 一键安装到「应用程序」
   Tesla-Mark-Panel-Mac.dmg             macOS 分发镜像
@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT.parent / "dist"
 APP_NAME = "Tesla Mark Panel"
 PREFIX = "Tesla-Mark-Panel/"
-VERSION = "1.0.5"
+VERSION = "1.0.9"
 REPO = "981773252/tesla-usb-root-mark-panel"
 SKIP_PARTS = {"__pycache__", ".git", "rootssh_runtime", "backups"}
 SKIP_SUFFIX = (".pyc", ".DS_Store", ".bak", ".tmp", ".miora")
@@ -35,7 +35,7 @@ LARGE_ASSET_PREFIXES = (
     "assets/apviz-toolchain.tar.gz",
     "assets/arc10/ARC10_Model3_Offline.zip",
     "assets/arc10/ARC10_ModelY_Offline.zip",
-    "assets/arc10/arc10-bundle.tar.gz",
+    "assets/arc10/arc10-bundle",
     "assets/arc10/preview/",
 )
 

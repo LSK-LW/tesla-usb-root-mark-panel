@@ -64,7 +64,7 @@ fi
 if [ -f /home/thirdparty/apviz-models/scripts/start.sh ]; then
   [ -x /home/tesla/apviz-bin-patch.sh ] && sh /home/tesla/apviz-bin-patch.sh
   [ -x /home/tesla/apviz-catalog-fix.sh ] && sh /home/tesla/apviz-catalog-fix.sh
-  pgrep -x apviz-modelsd >/dev/null 2>&1 || sh /home/thirdparty/apviz-models/scripts/start.sh
+  pidof apviz-modelsd >/dev/null 2>&1 || sh /home/thirdparty/apviz-models/scripts/start.sh
 fi
 # --- SR 显示增强（lane-smooth-tesla）持久化恢复 + 保活 ---
 if [ -f /var/car-menu/feature-state/lanesmooth.on ] && [ ! -f /var/car-menu/feature-state/lanesmooth.off ] && [ -f /home/tesla/mark-apps.sh ]; then

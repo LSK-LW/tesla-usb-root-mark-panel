@@ -28,7 +28,7 @@ fi
 if [ "${1:-}" = MODEL_3 ] || [ "${1:-}" = MODEL_Y ]; then
   LABEL="Tesla Model ${1#MODEL_}"
   WAS_UP=0
-  pgrep -x apviz-modelsd >/dev/null 2>&1 && WAS_UP=1
+  pidof apviz-modelsd >/dev/null 2>&1 && WAS_UP=1
   [ "$WAS_UP" = 1 ] && [ -f "$MM/scripts/stop.sh" ] && sh "$MM/scripts/stop.sh" >/dev/null 2>&1 || true
   printf '%s\000' "$LABEL" | dd of="$BIN" bs=1 seek=$((0xbcd15)) conv=notrunc 2>/dev/null
   mkdir -p "$RUN"
@@ -73,7 +73,7 @@ printf '车机自带的原厂模型。'     | dd of="$TMP" bs=1 seek=$((0xbac88)
 
 chmod 755 "$TMP"
 WAS_UP=0
-pgrep -x apviz-modelsd >/dev/null 2>&1 && WAS_UP=1
+pidof apviz-modelsd >/dev/null 2>&1 && WAS_UP=1
 [ "$WAS_UP" = 1 ] && [ -f "$MM/scripts/stop.sh" ] && sh "$MM/scripts/stop.sh" >/dev/null 2>&1 || true
 mv -f "$TMP" "$BIN"
 mkdir -p "$RUN"

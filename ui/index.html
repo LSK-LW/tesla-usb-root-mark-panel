@@ -672,7 +672,10 @@ select.text-input{font-family:inherit;font-size:12.5px;appearance:none;cursor:po
       </div>
     </div>
     <div class="top-status" id="topStatus"></div>
-    <button type="button" class="btn ghost sm" data-action="sponsor-open" style="margin-left:10px;flex:none">❤ 赞赏支持</button>
+    <div style="display:flex;gap:8px;margin-left:10px;flex:none">
+      <button type="button" class="btn ghost sm" data-action="check-update" id="btnCheckUpdate">检查更新</button>
+      <button type="button" class="btn ghost sm" data-action="sponsor-open">❤ 赞赏支持</button>
+    </div>
   </div>
 </header>
 
@@ -693,6 +696,8 @@ select.text-input{font-family:inherit;font-size:12.5px;appearance:none;cursor:po
       </div>
     </div>
   </section>
+
+  <section class="notice" id="updateBar" style="display:none;margin-top:-6px"></section>
 
   <nav class="tabs" id="viewTabs">
     <button type="button" class="tab active" data-action="switch-tab" data-tab="usb" id="tabUsb"><span class="ic" id="tabUsbIc"></span><span>U 盘 Root 写入</span></button>
@@ -1297,8 +1302,25 @@ exit</code><button type="button" class="copy-btn" data-action="copy" data-label=
           <div class="rs-actions" style="margin:0 0 12px" id="rsModelsCarBtns">
             <button type="button" class="btn primary sm" data-action="rs-models-car" data-car="MODEL_Y">Model Y 车型选择</button>
             <button type="button" class="btn ghost sm" data-action="rs-models-car" data-car="MODEL_3">Model 3 车型选择</button>
-            <button type="button" class="btn primary sm" data-action="rs-models-arc10">在线安装 ARC 10 模型（Model 3 / Y 各 10 款）</button>
-            <button type="button" class="btn ghost sm" data-action="rs-models-arc10-remove">删除 ARC 10 模型</button>
+          </div>
+          <div class="rs-cfg-appbox" style="margin:0 0 12px;background:rgba(0,0,0,.16)">
+            <div class="rs-info" style="margin:0 0 8px;font-weight:600;color:#e3e9f3">◆ ARC 10 V2 模型包（每车型 10 款 · 每款仅 3 张预览图 · 约 5 MB）</div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap">
+              <div class="rs-cfg-appbox" style="margin:0;flex:1 1 250px;background:rgba(0,0,0,.16)">
+                <div class="rs-info" style="margin:0 0 8px;font-weight:600;color:#e3e9f3">特斯拉 Model Y <span class="tag green" style="margin-left:6px">10 款</span></div>
+                <div class="rs-actions" style="margin:0">
+                  <button type="button" class="btn primary xs" data-action="rs-models-arc10" data-car="MODEL_Y">安装 Model Y 模型</button>
+                  <button type="button" class="btn ghost xs" data-action="rs-models-arc10-remove" data-car="MODEL_Y" style="margin-left:6px">删除</button>
+                </div>
+              </div>
+              <div class="rs-cfg-appbox" style="margin:0;flex:1 1 250px;background:rgba(0,0,0,.16)">
+                <div class="rs-info" style="margin:0 0 8px;font-weight:600;color:#e3e9f3">特斯拉 Model 3 <span class="tag green" style="margin-left:6px">10 款</span></div>
+                <div class="rs-actions" style="margin:0">
+                  <button type="button" class="btn primary xs" data-action="rs-models-arc10" data-car="MODEL_3">安装 Model 3 模型</button>
+                  <button type="button" class="btn ghost xs" data-action="rs-models-arc10-remove" data-car="MODEL_3" style="margin-left:6px">删除</button>
+                </div>
+              </div>
+            </div>
           </div>
           <div id="rsModelsRepos"></div>
           <div id="rsModelsGroups"></div>
@@ -3680,12 +3702,14 @@ function rsRenderCfgSelection() {
   const setDis = (id, dis) => { const el = $(id); if (el) el.disabled = !!dis; };
   setDis("#rsCfgWriteBtn", !hasSel || offline || !!appIt);
   setDis("#rsCfgRestoreBtn", !hasSel || offline || !!appIt || !it || it.initial == null);
-  setDis("#rsCfgOnBtn", !hasSel || offline || (!!appIt && !appIt.insCmd));
-  setDis("#rsCfgOffBtn", !hasSel || offline || (!!appIt && !appIt.delCmd));
+  const appOffline = !rsTunnelUp();
+  setDis("#rsCfgOnBtn", !hasSel || (appIt ? appOffline : offline) || (!!appIt && !appIt.insCmd));
+  setDis("#rsCfgOffBtn", !hasSel || (appIt ? appOffline : offline) || (!!appIt && !appIt.delCmd));
   const onBtn = $("#rsCfgOnBtn"), offBtn = $("#rsCfgOffBtn");
   if (onBtn) onBtn.textContent = appIt ? "⬇ 安装所选" : "开启选中项";
   if (offBtn) offBtn.textContent = appIt ? "✕ 删除所选" : "关闭选中项";
-  $$('[data-action="rs-app-install"], [data-action="rs-app-remove"]').forEach((b) => { b.disabled = offline || S.rs.apps.running; });
+  // 安装/删除不要因「配置表离线」而静默禁用：只受执行中限制，隧道未通时点击会给出明确提示
+  $$('[data-action="rs-app-install"], [data-action="rs-app-remove"]').forEach((b) => { b.disabled = S.rs.apps.running; });
   setDis("#rsCfgRestoreAllBtn", offline || !c.changed || c.loading);
   setDis("#rsCfgRefreshBtn", c.loading);
   setDis("#rsCfgExportBtn", c.loading || !c.items.length);
@@ -3928,34 +3952,34 @@ const RS_MODELS = [
       { id: "sf26", name: "F1 SF-26", version: "1.1", files: 55, mb: 10.21 }
     ] },
   { car: "MODEL_Y", offline: true, repo: "https://github.com/arc10/ARC10_ModelY_Offline",
-    title: "特斯拉 Model Y · ARC 10 离线模型（10 款）", note: "在上方点「在线安装 ARC 10 模型」后即可在本车型分类下勾选；另一车型下标注「不适配」不可选",
+    title: "特斯拉 Model Y · ARC 10 V2 离线模型（10 款）", note: "在上方点「安装 Model Y 模型」后即可在本车型分类下勾选；每款仅 3 张旋转预览图，另一车型下标注「不适配」不可选",
     previewBase: "assets/arc10/thumbs/model_y/models/",
     models: [
-      { id: "arcyr9", short: "r9", name: "赤影 R9 · 全包围仿赛", version: "0.9", files: 53, mb: 0.71 },
-      { id: "arcyn7", short: "n7", name: "青蜂 N7 · 裸式街车", version: "0.9", files: 53, mb: 0.72 },
-      { id: "arcyc8", short: "c8", name: "铜骑 C8 · 低座巡航", version: "0.9", files: 53, mb: 0.74 },
-      { id: "arcyfx2", short: "fx2", name: "云隼 FX-2 · 双发双垂尾", version: "0.9", files: 54, mb: 0.85 },
-      { id: "arcydx6", short: "dx6", name: "白鹭 DX-6 · 鸭翼三角翼", version: "0.9", files: 54, mb: 0.81 },
-      { id: "arcynx9", short: "nx9", name: "夜枭 NX-9 · 隐身飞翼", version: "0.9", files: 54, mb: 0.84 },
-      { id: "arcyv12", short: "v12", name: "烈焰 V12 · 中置宽体超跑", version: "0.9", files: 55, mb: 1.40 },
-      { id: "arcyrs4", short: "rs4", name: "冰川 RS4 · 赛道尾翼版", version: "0.9", files: 55, mb: 1.41 },
-      { id: "arcygt8", short: "gt8", name: "琥珀 GT8 · 长头复古 GT", version: "0.9", files: 55, mb: 1.46 },
-      { id: "arcys1", short: "s1", name: "星刃 S1 · 开放式双座跑车", version: "0.9", files: 55, mb: 1.24 }
+      { id: "arcyr9", short: "r9", name: "赤鲨 R9 · 碳翼仿赛", version: "0.95", files: 53, mb: 1.09 },
+      { id: "arcyn7", short: "n7", name: "沙暴 MX · 长行程越野", version: "0.95", files: 53, mb: 0.96 },
+      { id: "arcyc8", short: "c8", name: "黑爵 C8 · 长叉硬尾巡航", version: "0.95", files: 53, mb: 1.03 },
+      { id: "arcyfx2", short: "fx2", name: "海鹞 FX · 舰载双发战斗机", version: "0.95", files: 54, mb: 0.79 },
+      { id: "arcydx6", short: "dx6", name: "银隼 P4 · 螺旋桨战斗机", version: "0.95", files: 54, mb: 0.81 },
+      { id: "arcynx9", short: "nx9", name: "玄翼 NX · 折面隐身攻击机", version: "0.95", files: 54, mb: 0.31 },
+      { id: "arcyv12", short: "v12", name: "熔岩 V12 · 剪刀门超跑", version: "0.95", files: 55, mb: 1.92 },
+      { id: "arcyrs4", short: "rs4", name: "极光 LM · 耐力赛原型车", version: "0.95", files: 55, mb: 1.60 },
+      { id: "arcygt8", short: "gt8", name: "海魂 GT · 复古敞篷跑车", version: "0.95", files: 55, mb: 2.03 },
+      { id: "arcys1", short: "s1", name: "金锋 GP · 开放式方程式", version: "0.95", files: 55, mb: 1.10 }
     ] },
   { car: "MODEL_3", offline: true, repo: "https://github.com/arc10/ARC10_Model3_Offline",
-    title: "特斯拉 Model 3 · ARC 10 离线模型（10 款）", note: "在上方点「在线安装 ARC 10 模型」后即可在本车型分类下勾选；另一车型下标注「不适配」不可选",
+    title: "特斯拉 Model 3 · ARC 10 V2 离线模型（10 款）", note: "在上方点「安装 Model 3 模型」后即可在本车型分类下勾选；每款仅 3 张旋转预览图，另一车型下标注「不适配」不可选",
     previewBase: "assets/arc10/thumbs/model3/models/",
     models: [
-      { id: "arc3r9", short: "r9", name: "赤影 R9 · 全包围仿赛", version: "0.9", files: 30, mb: 0.70 },
-      { id: "arc3n7", short: "n7", name: "青蜂 N7 · 裸式街车", version: "0.9", files: 30, mb: 0.71 },
-      { id: "arc3c8", short: "c8", name: "铜骑 C8 · 低座巡航", version: "0.9", files: 30, mb: 0.73 },
-      { id: "arc3fx2", short: "fx2", name: "云隼 FX-2 · 双发双垂尾", version: "0.9", files: 31, mb: 0.84 },
-      { id: "arc3dx6", short: "dx6", name: "白鹭 DX-6 · 鸭翼三角翼", version: "0.9", files: 31, mb: 0.80 },
-      { id: "arc3nx9", short: "nx9", name: "夜枭 NX-9 · 隐身飞翼", version: "0.9", files: 31, mb: 0.83 },
-      { id: "arc3v12", short: "v12", name: "烈焰 V12 · 中置宽体超跑", version: "0.9", files: 32, mb: 1.38 },
-      { id: "arc3rs4", short: "rs4", name: "冰川 RS4 · 赛道尾翼版", version: "0.9", files: 32, mb: 1.39 },
-      { id: "arc3gt8", short: "gt8", name: "琥珀 GT8 · 长头复古 GT", version: "0.9", files: 32, mb: 1.44 },
-      { id: "arc3s1", short: "s1", name: "星刃 S1 · 开放式双座跑车", version: "0.9", files: 32, mb: 1.23 }
+      { id: "arc3r9", short: "r9", name: "赤鲨 R9 · 碳翼仿赛", version: "0.95", files: 30, mb: 1.08 },
+      { id: "arc3n7", short: "n7", name: "沙暴 MX · 长行程越野", version: "0.95", files: 30, mb: 0.95 },
+      { id: "arc3c8", short: "c8", name: "黑爵 C8 · 长叉硬尾巡航", version: "0.95", files: 30, mb: 1.02 },
+      { id: "arc3fx2", short: "fx2", name: "海鹞 FX · 舰载双发战斗机", version: "0.95", files: 31, mb: 0.78 },
+      { id: "arc3dx6", short: "dx6", name: "银隼 P4 · 螺旋桨战斗机", version: "0.95", files: 31, mb: 0.79 },
+      { id: "arc3nx9", short: "nx9", name: "玄翼 NX · 折面隐身攻击机", version: "0.95", files: 31, mb: 0.29 },
+      { id: "arc3v12", short: "v12", name: "熔岩 V12 · 剪刀门超跑", version: "0.95", files: 32, mb: 1.90 },
+      { id: "arc3rs4", short: "rs4", name: "极光 LM · 耐力赛原型车", version: "0.95", files: 32, mb: 1.58 },
+      { id: "arc3gt8", short: "gt8", name: "海魂 GT · 复古敞篷跑车", version: "0.95", files: 32, mb: 2.01 },
+      { id: "arc3s1", short: "s1", name: "金锋 GP · 开放式方程式", version: "0.95", files: 32, mb: 1.08 }
     ] }
 ];
 const RS_MODELS_STATE = { installed: "—", svc: "—", sources: [], mounted: "—", features: {} };
@@ -4009,8 +4033,8 @@ function rsRenderModels() {
                 '<div class="rs-modelmeta">' + rsH(m.version) + (r.factory ? ' · 原厂自带' : ' · ' + m.files + ' 文件 · ' + m.mb + ' MB') + '</div>' +
               '</div>').join("") + '</div>' +
             (r.factory ? '' : r.offline ? '<div class="rs-actions" style="margin:8px 0 0">' +
-              '<button type="button" class="btn primary xs" data-action="rs-models-arc10">在线安装这 10 款</button>' +
-              '<button type="button" class="btn ghost xs" data-action="rs-models-arc10-remove" style="margin-left:6px">删除这 10 款</button>' +
+              '<button type="button" class="btn primary xs" data-action="rs-models-arc10" data-car="' + g + '">安装这 10 款</button>' +
+              '<button type="button" class="btn ghost xs" data-action="rs-models-arc10-remove" data-car="' + g + '" style="margin-left:6px">删除这 10 款</button>' +
               '</div>' : '<div class="rs-actions" style="margin:8px 0 0">' +
               '<button type="button" class="btn ghost xs" data-action="rs-apps-run" data-cmd="sh /home/tesla/mark-models.sh subscribe ' + rsH(r.repo) + '">订阅此仓库</button>' +
               '<button type="button" class="btn ghost xs" data-action="rs-apps-run" data-cmd="sh /home/tesla/mark-models.sh unsubscribe ' + rsH(r.repo) + '">取消订阅</button>' +
@@ -4050,33 +4074,38 @@ function rsRenderModels() {
   if (st) {
     const t = RS_MODELS_STATE.installed === "YES" ? "已安装" : RS_MODELS_STATE.installed === "NO" ? "未安装" : "未读取";
     st.textContent = t + " · 服务" + (RS_MODELS_STATE.svc === "YES" ? "运行" : RS_MODELS_STATE.svc === "NO" ? "停止" : "?") +
-      " · 订阅" + RS_MODELS_STATE.sources.length + " · 挂载" + RS_MODELS_STATE.mounted;
+      " · 订阅" + RS_MODELS_STATE.sources.length + " · 挂载" + RS_MODELS_STATE.mounted +
+      " · 车机车型 " + (S.rs.modelsCar === "MODEL_3" ? "Model 3" : "Model Y");
     st.className = "tag " + (RS_MODELS_STATE.installed === "YES" ? "green" : "amber");
   }
 }
 
 
-async function rsDoArc10Install() {
+async function rsDoArc10Install(car) {
   await rsRefreshStatus();
   if (!rsTunnelUp()) { toast("车机隧道未连通，无法在线安装", "error"); return; }
-  toast("正在车机端在线安装 ARC 10 模型（Model 3 / Y 各 10 款，约 47.5 MB）…", "ok");
+  const c = car || "MODEL_Y";
+  const nm = c === "MODEL_3" ? "Model 3" : "Model Y";
+  toast("正在车机端安装 ARC 10 V2 · " + nm + "（10 款，约 5 MB，每款仅 3 张预览图）…", "ok");
   try {
-    const res = await rsApi("/api/arc10/install", {});
-    rsLog("[ARC10 安装] " + (res.message || res.error || JSON.stringify(res)));
-    toast(res.ok ? "ARC 10 共 20 款已在线安装到车机" : "安装失败：" + (res.error || "未知错误"), res.ok ? "ok" : "error");
+    const res = await rsApi("/api/arc10/install", { car: c });
+    rsLog("[ARC10 安装 · " + nm + "] " + (res.message || res.error || JSON.stringify(res)));
+    toast(res.ok ? ("ARC 10 V2 " + nm + " 10 款已安装到车机") : ("安装失败：" + (res.error || "未知错误")), res.ok ? "ok" : "error");
   } catch (e) {
     toast("安装失败：" + e, "error");
   }
 }
 
-async function rsDoArc10Remove() {
+async function rsDoArc10Remove(car) {
   await rsRefreshStatus();
   if (!rsTunnelUp()) { toast("车机隧道未连通，无法删除", "error"); return; }
-  toast("正在从车机删除 ARC 10 的 20 款模型…", "ok");
+  const c = car || "MODEL_Y";
+  const nm = c === "MODEL_3" ? "Model 3" : "Model Y";
+  toast("正在从车机删除 ARC 10 的 " + nm + " 模型…", "ok");
   try {
-    const res = await rsApi("/api/arc10/remove", {});
-    rsLog("[ARC10 删除] " + (res.message || res.error || JSON.stringify(res)));
-    toast(res.ok ? "ARC 10 模型已删除" : "删除失败：" + (res.error || "未知错误"), res.ok ? "ok" : "error");
+    const res = await rsApi("/api/arc10/remove", { car: c });
+    rsLog("[ARC10 删除 · " + nm + "] " + (res.message || res.error || JSON.stringify(res)));
+    toast(res.ok ? ("ARC 10 " + nm + " 模型已删除") : ("删除失败：" + (res.error || "未知错误")), res.ok ? "ok" : "error");
   } catch (e) {
     toast("删除失败：" + e, "error");
   }
@@ -4086,6 +4115,11 @@ function rsModelsParse(text) {
   let m;
   if ((m = /MODELSTATE installed=(\w+) svc=(\w+)/.exec(text))) {
     RS_MODELS_STATE.installed = m[1]; RS_MODELS_STATE.svc = m[2];
+  }
+  // 同步车机实际车型分类：之前面板固定默认 MODEL_Y，车机是 MODEL_3 时面板仍显示 Y，
+  // 点「Model Y 车型」之外的模型就会在车机上显示「不适配」且无法点选
+  if ((m = /MODELSTATE[^\n]*\bcar=(MODEL_[A-Z0-9]+)/.exec(text)) && m[1] !== S.rs.modelsCar) {
+    S.rs.modelsCar = m[1]; S.rs.modelsPick = ""; S.rs.modelsAngle = 0;
   }
   if ((m = /挂载层=(\d+)/.exec(text))) RS_MODELS_STATE.mounted = m[1] + " 层";
   const re = /^\s*SOURCE\s+(\S+)/gm; let sm;
@@ -4244,7 +4278,7 @@ function rsAppsRender() {
   }
   $$('[data-action="rs-apps-run"], [data-action="rs-app-install"], [data-action="rs-app-remove"]').forEach((b) => { b.disabled = a.running; });
   $$('[data-action="rs-app-install"], [data-action="rs-app-remove"]').forEach((b) => {
-    b.disabled = a.running || !rsTunnelUp() || !!(S.rs.cfg && S.rs.cfg.offline);
+    b.disabled = a.running;
   });
 }
 
@@ -5113,8 +5147,8 @@ function rsHandleAction(action, el) {
     case "rs-cfg-restore-all": rsRestoreAllModal(); return true;
     case "rs-cfg-export": rsDoExportCfg(); return true;
     case "rs-cfg-probe": rsDoProbeCfg(); return true;
-    case "rs-models-arc10": rsDoArc10Install(); return true;
-    case "rs-models-arc10-remove": rsDoArc10Remove(); return true;
+    case "rs-models-arc10": rsDoArc10Install(el.dataset.car); return true;
+    case "rs-models-arc10-remove": rsDoArc10Remove(el.dataset.car); return true;
     case "rs-models-car": {
       S.rs.modelsCar = el.dataset.car || "MODEL_Y"; S.rs.modelsPick = ""; S.rs.modelsAngle = 0; rsRenderModels();
       if (rsTunnelUp()) {
@@ -5577,7 +5611,7 @@ function mockState() {
   }];
   return {
     ok: true,
-    app: { name: "Tesla USB Root", version: "1.0.5", repo: "https://github.com/Kaiser-DMr/Tesla-CMD" },
+    app: { name: "Tesla USB Root", version: "1.0.9", repo: "https://github.com/Kaiser-DMr/Tesla-CMD" },
     platform: "darwin", platform_label: "macOS · 演示数据", running_as_root: false,
     elevation: { can_write: true, method: "demo", label: "演示模式 · 模拟管理员授权" },
     fixed_in: "2026.38.5.13", tested_in: "2026.26.6.5 / 2026.26.200.11 / 2026.26.300.12",
@@ -5798,6 +5832,8 @@ function bindEvents() {
       case "ai-goto-guide": switchTab("guide"); break;
       case "ai-copy-report": copyText((aiState().diag && aiState().diag.report) || "", "AI 刷机诊断报告"); break;
       case "sponsor-open": S.modal = { type: "sponsor" }; renderModal(); break;
+      case "check-update": checkUpdate(false); return true;
+      case "update-dismiss": renderUpdateBar(null); return true;
       case "restore": case "restore-quick": openRestoreModal(el.dataset.id); break;
       case "pick-restore-device":
         if (S.modal && S.modal.type === "restore") { S.modal.deviceId = el.dataset.id; renderModal(); }
@@ -5900,10 +5936,54 @@ function bindEvents() {
   });
 }
 
+function cmpVer(a, b) {
+  const split = (v) => String(v || "").split(/[^0-9]+/).filter((x) => x !== "").map((x) => parseInt(x, 10));
+  const x = split(a), y = split(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] || 0) - (y[i] || 0);
+    if (d) return d > 0 ? 1 : -1;
+  }
+  return 0;
+}
+
+function renderUpdateBar(d) {
+  const bar = $("#updateBar"); if (!bar) return;
+  if (!d || !d.newer) { bar.style.display = "none"; bar.innerHTML = ""; return; }
+  const notes = String(d.notes || "").split("\n")
+    .map((l) => l.replace(/^[#>*\-\s]+/, "").trim())
+    .filter((l) => l && !/^\|/.test(l))
+    .slice(0, 3).join(" · ").slice(0, 240);
+  const url = String(d.url || "");
+  bar.style.display = "";
+  bar.innerHTML =
+    '<div class="notice-icon">' + ic("checkCircle", 16) + '</div>' +
+    '<div class="notice-body">' +
+      '<div class="notice-title">发现新版本 <b>v' + esc(d.latest) + '</b>（当前 v' + esc(d.current) + '），建议升级后再安装应用</div>' +
+      '<div class="notice-desc">' + esc(notes || "修复多项问题，建议升级到最新版。") + '</div>' +
+      '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">' +
+        (url ? '<a class="btn primary sm" href="' + esc(url) + '" target="_blank" rel="noreferrer">前往 GitHub 下载</a>' : "") +
+        '<button type="button" class="btn ghost sm" data-action="update-dismiss">知道了</button>' +
+      '</div>' +
+    '</div>';
+}
+
+async function checkUpdate(silent) {
+  if (S.demo) return;
+  let d = null;
+  try { d = await rsApi("/api/update/check", { force: !silent }); } catch (e) { d = null; }
+  renderUpdateBar(d);
+  if (!silent) {
+    if (d && d.ok && d.newer) toast("发现新版本 v" + d.latest + "（当前 v" + d.current + "），请看页面顶部提示", "success");
+    else if (d && d.ok) toast("已是最新版本 v" + d.current, "success");
+    else toast((d && d.error) || "检查更新失败，请稍后再试", "error");
+  }
+}
+
 async function init() {
   injectStaticIcons();
   bindEvents();
   await loadState();
+  checkUpdate(true);
 }
 
 init();

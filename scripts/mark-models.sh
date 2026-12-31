@@ -59,7 +59,7 @@ src_hup(){
     echo "  !! 管理器服务没在跑：订阅已保存，但车机还读不到。请到「② 车机配置开关」点「车辆模型管理器 → 安装启动」。"
   fi
 }
-svc_up(){ pgrep -x apviz-modelsd >/dev/null 2>&1; }
+svc_up(){ pidof apviz-modelsd >/dev/null 2>&1; }
 mount_layers(){ grep -c " $ZIP " /proc/mounts 2>/dev/null || echo 0; }
 car_get(){
   c=$(grep -o '"car"[[:space:]]*:[[:space:]]*"[A-Z0-9_]*"' "$STATE/state.json" 2>/dev/null | head -1 | sed 's/.*"\([A-Z0-9_]*\)"$/\1/')
@@ -80,7 +80,7 @@ car_set(){
   sh /home/tesla/apviz-catalog-fix.sh 2>/dev/null || true
   # 同步把「原厂模型」卡片文案改成 Tesla Model Y / Tesla Model 3
   [ -x /home/tesla/apviz-bin-patch.sh ] && sh /home/tesla/apviz-bin-patch.sh "$c"
-  if ! pgrep -x apviz-modelsd >/dev/null 2>&1 && [ -f "$SCRIPTS/start.sh" ]; then
+  if ! pidof apviz-modelsd >/dev/null 2>&1 && [ -f "$SCRIPTS/start.sh" ]; then
     sh "$SCRIPTS/start.sh"
   fi
 }

@@ -1397,7 +1397,7 @@ def ensure_car_kit(force: bool = False, with_store: bool = True, timeout: float 
                     logs.append("!! 上传 PlaidBox 安装脚本失败")
                 else:
                     logs.append("   安装脚本已传入车机，执行安装（约 20~60 秒）…")
-                    run = rsk.run_ssh("bash /var/tmp/plaidbox_install.sh --no-reload 2>&1 | tail -40", timeout=timeout)
+                    run = rsk.run_ssh("bash /var/tmp/plaidbox_install.sh 2>&1 | tail -40", timeout=timeout)
                     tail = (run.get("stdout") or run.get("stderr") or "").strip().splitlines()
                     for line in tail[-18:]:
                         logs.append("   " + line[:200])

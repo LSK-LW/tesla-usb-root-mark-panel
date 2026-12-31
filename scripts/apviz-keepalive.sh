@@ -35,7 +35,7 @@ keep_models(){
     fi
   fi
   # 2) 守护进程：被杀或重启 UI 后没起来则拉起
-  if ! pgrep -x apviz-modelsd >/dev/null 2>&1; then
+  if ! pidof apviz-modelsd >/dev/null 2>&1; then
     log "车辆模型管理器进程不在，自动拉起"
     sh "$MM/scripts/start.sh" >> "$LOG" 2>&1
   fi

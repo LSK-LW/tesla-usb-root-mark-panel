@@ -6,7 +6,7 @@
   GITHUB_TOKEN=你的PAT python3 scripts/publish_github.py [--release]
 或者直接运行，按提示输入 PAT。
 
---release 会额外把 ../dist 中的 Windows / macOS 一键安装包与可选大体积资源作为 Release v1.0.5 附件上传。
+--release 会额外把 ../dist 中的 Windows / macOS 一键安装包与可选大体积资源作为 Release v1.0.7 附件上传。
 PAT 申请：GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic)，勾选 repo 权限。
 """
 from __future__ import annotations
@@ -26,9 +26,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT.parent / "dist"
 REPO_NAME = "tesla-usb-root-mark-panel"
-TAG = "v1.0.5"
+TAG = "v1.0.7"
 API = "https://api.github.com"
-SKIP_DIRS = {".git", "__pycache__", "backups", "usb_data_backup", "rootssh_runtime", "runtime"}
+SKIP_DIRS = {".git", "__pycache__", "backups", "usb_data_backup", "rootssh_runtime"}
 SKIP_SUFFIX = (".bak", ".tmp", ".DS_Store", ".pyc", ".miora")
 SKIP_ASSET_PREFIXES = (
     "assets/apviz-toolchain.tar.gz",
@@ -38,45 +38,49 @@ SKIP_ASSET_PREFIXES = (
     "assets/arc10/preview/",
 )
 RELEASE_ASSETS = (
-    "Tesla-Mark-Panel-Windows-v1.0.5.zip",
-    "Tesla-Mark-Panel-Mac-v1.0.5.dmg",
+    "Tesla-Mark-Panel-Windows-v1.0.7.zip",
+    "Tesla-Mark-Panel-Mac-v1.0.7.dmg",
     "arc10-bundle.tar.gz",
 )
 
-RELEASE_BODY = """## 🆕 v1.0.5 · 修复「隧道连不上 / 连上后应用装不上」，开源可用性修复
+RELEASE_BODY = """## 🆕 v1.0.7 · 别人（新用户）能不能用：干净环境实测 + 版本更新提醒
 
-这一版专门解决两件事：**别人的车隧道连不上**（最严重）和**连上后应用 / 功能装不上**。全部改动都经过本地模拟车机端到端验证。
+这一版针对「**别人装不上**」再补两块：把「别人」的环境从零模拟跑通，并加上版本更新提醒，避免大家一直用旧版。
 
-### 一、隧道连不上（触发与回连全链路修复）
-1. **触发命令网段扫描永远打不中**：原来用 `ip -4 addr` 取网段前缀，在车机上会取到回环 `127.0.0`，/24 倒序扫描全打空。现在改用默认网关 `${G%.*}` 作为网段前缀，实测 4.9 秒扫到电脑（260 次尝试、32 并发倒序）。
-2. **触发命令支持多个预置 IP**：按 474 字节上限自动追加本机所有私网 IP（最多 4 个），并按「ARP 里电脑 MAC → 默认网关 → 预置 IP → 网段扫描」顺序尝试；实测 ARP / 预置 IP 均 0.15 秒命中。全部不可达时会删掉旧 `fixip.sh` 且不执行。
-3. **车机端回连半开连接永不退出**：`revwatch.sh` 的 ssh 参数由 `ServerAliveInterval=0` 改为 10 秒 × 3 次 + TCPKeepAlive，WiFi 断开 / 换 IP 后能自己退出重连；启动时先清理残留 `id_rev` ssh 进程；每 2 轮扫描车机所有非回环 /24 网段的 `:8000/healthz`。
-4. **僵死隧道 4 秒接管**：新车机连入时若旧 holder 还在，后台立即对旧隧道做真实 SSH 探活，僵死就释放给新车机（实测 4.1 秒恢复）；`health_watch` 改为每 5 秒真实探活、连续 2 次失败释放。
-5. **状态不再误报「已连通」**：`tunnel_up()` 与「应用与快捷开关」的就绪判断都改为经 2200 真实 SSH 探测（1 秒缓存），不再只看端口能连。
-6. **兼容旧版 asyncssh**：部分环境（如 macOS 自带 2.21.1）不支持 `max_startups/max_sessions` 参数，之前会直接启动失败，现已降级兼容。
-7. **Windows 防火墙一键放行**：新增 `TCP 8000 / 2222` 放行按钮与黄色提示条，这是别人「连不上」最常见的原因。
+### 一、干净环境实测：全新电脑 + 全新车机，从零走通
 
-### 二、连上后应用 / 功能装不上
-8. **修复 `sites.conf` 解析两处致命 bug**：
-   - `KEY="$CG ..."` 的外层引号没剥掉、`$CG/$CV/$CU/$CS` 占位符没展开，导致 `apply_sites` 收到字面量 `"$CG` 并报「缺少副本」。
-   - `sites.conf` 是单行空格分隔多组，而 `sites_state/apply_sites` 按「一行一组」读取，导致把后面所有补丁当成同一组、报「字节非预期」。
-   - 现在统一剥引号 → 展开占位符 → 按每行 5 列重排，实测 `summon on / status / off`、`autoshift on / off`、补丁副本自愈全部通过。
-9. **失败原因不再被吞**：`apply_sites` 失败时的「缺少副本 / 字节非预期 / 未适配」提示现在会正常显示在面板日志里。
-10. **保留 v1.0.4 的自动部署能力**：车机端脚本自动推送、4 个补丁副本自动从原厂文件生成、PlaidBox 自动安装、WiFi 热点与 AllPlay 部署包自动下载推送、跨固件 tolerant 重定位（跳过不适用功能，其余照常可用）。
+用发布出去的 **Windows 免 Python 压缩包** 解压到全新目录（不带任何作者本机缓存、不带 `rootssh_runtime`），车机侧模拟为**什么都没装**（没有 `/home/tesla/mark-apps.sh`、没有 `var/car-menu`、没有 PlaidBox，只有原厂四个库文件），然后按面板上的真实顺序走一遍：
 
-### 下载与安装
-| 系统 | 下载 | 说明 |
+1. 初次状态：`ready=False`，缺少 7 项（总控脚本、偏移表、4 个补丁副本、应用商店），符合新用户预期；
+2. 点「PlaidBox 应用商店 · 安装」（`mark-apps.sh install appstore.hub`）：
+   - 自动打包推送车机端脚本（1.88 MB，17 个文件）→ 写入默认 `sites.conf` → 自动从原厂文件生成 4 个补丁副本 → 安装 PlaidBox → `daemon` 就绪；
+   - 车机端执行 `install appstore.hub`：启用商店 → 同步可见功能栏 → 输出应用安装状态；
+3. 「智能召唤」补丁：`summon on` 刷入 3 处 → `status` 显示已刷入 → `off` 回退 3 处恢复原厂字节；
+4. `appstore on`：启用挂载 → P 挡自动 `reload-ui`（非 P 挡会提示驻车后刷新）；
+5. `status`：功能状态、应用状态、运行状态全部正常输出。
+
+**结论：新用户拿 v1.0.7 的包从零开始可以完整安装，不依赖作者本机任何文件。**
+
+### 二、新增「检查更新」与版本提示
+
+- 面板右上角新增 **「检查更新」** 按钮，点击即查询 GitHub 最新 Release 并给出结论（已是最新 / 有新版本）。
+- 打开面板时会**自动静默检查一次**：若发现新版本，顶部会出现横幅，写明新版本号、更新要点与「前往 GitHub 下载」按钮（GitHub API 被限流时自动回退读取 main 分支版本号，国内加 gh-proxy 镜像兜底）。
+- README 顶部新增醒目提示：**用 v1.0.5 及更早版本出现「点安装没反应」的请升级**（旧版会把安装按钮静默禁用，且 `sites.conf` 解析有 bug）。
+
+### 三、升级说明（给已经装过的朋友）
+
+- 先完全退出旧版面板，**下载并解压覆盖本版安装包**（Windows 用 `Tesla-Mark-Panel-Windows-v1.0.7.zip`，macOS 用 `Tesla-Mark-Panel-Mac-v1.0.7.dmg`）。
+- 车机端不需要重新做 U 盘触发；首次进「③ 应用与快捷开关」会自动更新车机脚本，保留你车上已有的自定义 `sites.conf`。
+- 若你之前是 v1.0.4 及更早版本，**触发命令已更新**，请重新做一次 U 盘触发（`E:REMOVE_CMD=` 那条命令以面板当前显示的为准）。
+
+### 下载
+
+| 平台 | 文件 | 用法 |
 | --- | --- | --- |
-| **Windows 10 / 11（推荐）** | `Tesla-Mark-Panel-Windows-v1.0.5.zip` | 解压后双击 `Tesla-Mark-Panel\\INSTALL-Windows.bat`，免装 Python / pip |
-| **macOS** | `Tesla-Mark-Panel-Mac-v1.0.5.dmg` | 拖进「应用程序」或双击 `INSTALL-Mac.command` |
+| **Windows 10 / 11（推荐）** | `Tesla-Mark-Panel-Windows-v1.0.7.zip` | 解压后双击 `Tesla-Mark-Panel\\INSTALL-Windows.bat`，免装 Python / pip |
+| **macOS** | `Tesla-Mark-Panel-Mac-v1.0.7.dmg` | 拖进「应用程序」或双击 `INSTALL-Mac.command` |
 
-> 升级后请先完全退出旧版面板再启动，并重新用 U 盘做一次触发（触发命令已更新）。首次进入「③ 应用与快捷开关」会自动检查并部署 / 更新车机端（需 P 挡），不会覆盖你的自定义偏移表。
-
----
-
-### 历史版本要点
-- **v1.0.4**：自动部署车机端脚本、自动生成补丁副本、PlaidBox / 热点 / AllPlay 自动安装、跨固件自动重定位、车机端就绪横幅。
-- **v1.0.3**：车辆模型管理器修复、ARC 10 模型 20 款在线安装 / 删除、Windows 免 Python 整合包、隧道自动发现。
+> 仅用于自有车辆与授权安全研究，请遵守当地法律法规。
 """
 
 
@@ -143,8 +147,6 @@ def main() -> int:
         rel = p.relative_to(ROOT)
         posix = rel.as_posix()
         if any(part in SKIP_DIRS for part in rel.parts) or rel.name.endswith(SKIP_SUFFIX):
-            continue
-        if ".bak" in rel.name or rel.name.endswith(".log"):
             continue
         if any(posix.startswith(pref) for pref in SKIP_ASSET_PREFIXES):
             continue

@@ -807,7 +807,7 @@ def install_asyncssh(progress=None) -> dict:
         tail = "\n".join(lines[-8:]) if lines else "pip 返回非零且未找到模块"
         if any("No module named pip" in x for x in lines):
             tail = ("当前 Python 没有 pip（Windows 内嵌的官方嵌入式 Python 默认不带 pip），"
-                    "请重新下载最新版 Tesla-Mark-Panel-Windows-v1.0.5.zip（已内置 asyncssh 依赖），"
+                    "请重新下载最新版 Tesla-Mark-Panel-Windows-v1.0.9.zip（已内置 asyncssh 依赖），"
                     "或在终端执行 python -m ensurepip 后重试")
         return {"ok": False, "error": "安装 asyncssh 失败：" + tail, "logs": lines[-40:], "deps": info}
     return {"ok": True, "logs": lines[-30:], "deps": info, "message": "asyncssh 已安装，可启动反向 SSH 服务"}

@@ -20,7 +20,7 @@ echo.
 
 if not exist "app.py" (
   echo [错误] 缺少 app.py，请把整个程序完整解压后再运行本文件。
-  echo 如果只下载了单文件安装器，请改用 Tesla-Mark-Panel-Windows-v1.0.5.zip。
+  echo 如果只下载了单文件安装器，请改用 Tesla-Mark-Panel-Windows-v1.0.9.zip。
   pause
   exit /b 1
 )
@@ -34,7 +34,7 @@ if defined MISSING (
   echo ------------------------------------------------------------
   echo [错误] 安装不完整，缺少核心文件：!MISSING!
   echo 常见原因：下载的是 GitHub 的 Source code 源码包，或解压时中断。
-  echo 请重新下载 Tesla-Mark-Panel-Windows-v1.0.5.zip（约 12.2 MB，133 个文件），
+  echo 请重新下载 Tesla-Mark-Panel-Windows-v1.0.9.zip（约 12.2 MB，133 个文件），
   echo 完整解压后在 Tesla-Mark-Panel 目录双击 INSTALL-Windows.bat 覆盖安装。
   echo ------------------------------------------------------------
   pause
@@ -68,7 +68,7 @@ if not defined PY (
 )
 if not defined PY (
   echo [错误] 未找到可用的 Python 3.9 及以上版本。
-  echo 请下载 Tesla-Mark-Panel-Windows-v1.0.5.zip（内含嵌入式 Python，免安装），
+  echo 请下载 Tesla-Mark-Panel-Windows-v1.0.9.zip（内含嵌入式 Python，免安装），
   echo 解压后双击 INSTALL-Windows.bat；或安装 Python 3.9+ 并勾选 Add python.exe to PATH。
   echo 详细检查日志：%LOG%
   pause

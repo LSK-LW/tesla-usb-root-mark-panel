@@ -23,7 +23,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 # 嵌入式 Python / 安全路径模式下确保脚本目录优先进入导入路径
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -37,7 +37,7 @@ except ModuleNotFoundError as exc:
     raise SystemExit(
         "启动失败：无法导入核心模块 " + str(exc.name)
         + "。请确认程序目录完整（应含 car_kit.py / helper.py / rootssh_kit.py / "
-        "rootssh_ops.py / usb_core.py）：重新下载 Tesla-Mark-Panel-Windows-v1.0.5.zip "
+        "rootssh_ops.py / usb_core.py）：重新下载 Tesla-Mark-Panel-Windows-v1.0.9.zip "
         "完整解压后运行 INSTALL-Windows.bat；若文件确实存在，请检查 Windows "
         "安全中心是否隔离了该文件或把程序目录加入白名单。"
     )
@@ -54,6 +54,80 @@ BUNDLE_LOCK = threading.Lock()
 BUNDLE_JOBS: dict[str, dict] = {}
 APP_TOKEN_HEADER = "X-Tesla-USB-Root-Token"
 API_TOKEN = secrets.token_urlsafe(24)
+APP_VERSION = "1.0.9"
+UPDATE_REPO = "981773252/tesla-usb-root-mark-panel"
+UPDATE_CACHE = {"at": 0.0, "data": None}
+UPDATE_LOCK = threading.Lock()
+
+
+def _ver_key(text) -> tuple:
+    nums = re.findall(r"\d+", str(text or ""))
+    return tuple(int(x) for x in nums) if nums else (0,)
+
+
+def _http_text(url: str, timeout: float = 6.0, limit: int = 400_000) -> str:
+    req = Request(url, headers={
+        "User-Agent": "TeslaMarkPanel/" + APP_VERSION,
+        "Accept": "application/json, text/plain, */*",
+    })
+    with urlopen(req, timeout=timeout) as resp:
+        return resp.read(limit).decode("utf-8", "replace")
+
+
+def check_update(force: bool = False) -> dict:
+    """查询 GitHub 最新 Release，用于提醒旧版本用户升级；1 小时缓存。"""
+    now = time.time()
+    with UPDATE_LOCK:
+        cached = UPDATE_CACHE.get("data")
+        if cached and not force and now - float(UPDATE_CACHE.get("at") or 0) < 1800:
+            return cached
+    info = {
+        "ok": False, "current": APP_VERSION, "latest": "", "newer": False,
+        "url": "https://github.com/" + UPDATE_REPO + "/releases/latest",
+        "notes": "", "published_at": "", "assets": [], "error": "",
+    }
+    errors = []
+    try:
+        data = json.loads(_http_text("https://api.github.com/repos/%s/releases/latest" % UPDATE_REPO))
+        info["latest"] = str(data.get("tag_name") or "").lstrip("vV")
+        info["notes"] = str(data.get("body") or "")
+        info["published_at"] = str(data.get("published_at") or "")
+        info["url"] = str(data.get("html_url") or info["url"])
+        for a in data.get("assets") or []:
+            info["assets"].append({
+                "name": a.get("name"), "size": a.get("size"),
+                "url": a.get("browser_download_url"),
+            })
+        info["ok"] = bool(info["latest"])
+    except Exception as exc:  # noqa: BLE001
+        errors.append("GitHub API: " + str(exc)[:120])
+    if not info["latest"]:
+        # 回退：GitHub API 被限流或不可达时，直接读 main 分支 app.py 中的版本号
+        for base in (
+            "https://raw.githubusercontent.com/" + UPDATE_REPO + "/main/",
+            "https://gh-proxy.com/https://raw.githubusercontent.com/" + UPDATE_REPO + "/main/",
+        ):
+            try:
+                m = re.search(r'APP_VERSION = "([0-9.]+)"', _http_text(base + "app.py", timeout=6.0))
+                if m:
+                    info["latest"] = m.group(1)
+                    info["ok"] = True
+                    break
+            except Exception as exc:  # noqa: BLE001
+                errors.append(str(exc)[:120])
+    info["newer"] = bool(info["ok"] and _ver_key(info["latest"]) > _ver_key(APP_VERSION))
+    if not info["ok"]:
+        info["error"] = "检查更新失败（可手动打开 GitHub Releases 查看）：" + "；".join(errors[-2:])
+    with UPDATE_LOCK:
+        UPDATE_CACHE["data"] = info
+        UPDATE_CACHE["at"] = now if info["ok"] else now - 1700
+    return info
+
+
+def api_update_check(body: dict):
+    return 200, check_update(bool(body.get("force")))
+
+
 
 
 # --------------------------------------------------------------------------- #
@@ -65,7 +139,7 @@ def build_state() -> dict:
         "ok": True,
         "app": {
             "name": "Tesla USB Root",
-            "version": "1.0.5",
+            "version": APP_VERSION,
             "repo": "https://github.com/Kaiser-DMr/Tesla-CMD",
         },
         "platform": platform.system().lower(),
@@ -867,11 +941,11 @@ def api_ai_assist(body: dict):
 
 ASSET_RELEASE_BASE = os.environ.get(
     "TESLA_ASSET_BASE_URL",
-    "https://github.com/981773252/tesla-usb-root-mark-panel/releases/download/v1.0.3",
+    "https://github.com/981773252/tesla-usb-root-mark-panel/releases/download/v1.0.9",
 )
 ASSET_CACHE = Path(os.environ.get("TESLA_ASSET_CACHE") or (Path.home() / ".tesla-mark-panel-cache"))
 LARGE_ASSETS = {
-    "bundle": {"rel": "arc10/arc10-bundle.tar.gz", "remote": "arc10-bundle.tar.gz", "min_bytes": 20_000_000},
+    "bundle": {"rel": "arc10/arc10-bundle.tar.gz", "remote": "arc10-bundle.tar.gz", "min_bytes": 4_000_000},
     "preview": {"rel": "arc10/preview", "remote": "arc10-preview.zip", "min_bytes": 2_000_000},
 }
 
@@ -957,18 +1031,28 @@ def api_assets_ensure(body: dict):
     }
 
 
+def _arc10_car(body: dict) -> str:
+    car = str((body or {}).get("car") or "").strip().upper()
+    return car if car in ("MODEL_Y", "MODEL_3") else ""
+
+
 def api_arc10_install(body: dict):
-    """在软件里一键在线安装 ARC10 Model 3 / Model Y 各 10 款到车机「车辆模型」App。"""
-    run = rso.start_command("sh /home/tesla/arc10-install.sh", 600)
+    """在线安装 ARC10 V2 模型：body.car 指定 MODEL_Y / MODEL_3，缺省两车型合并安装。"""
+    car = _arc10_car(body)
+    cmd = "sh /home/tesla/arc10-install.sh" + (" " + car if car else "")
+    run = rso.start_command(cmd, 600)
+    nm = {"MODEL_Y": "Model Y", "MODEL_3": "Model 3"}.get(car, "Model 3 / Model Y 各 10 款")
     return (200 if run.get("ok") else 400), {
         "ok": run.get("ok"), "exec": run,
-        "message": run.get("message") or "ARC10 在线安装任务已启动，完成后打开车机「车辆模型」即可看到 20 款模型",
+        "message": run.get("message") or ("ARC10 V2 " + nm + " 在线安装任务已启动，完成后打开车机「车辆模型」查看"),
     }
 
 
 def api_arc10_remove(body: dict):
-    """在软件里一键删除 ARC10 Model 3 / Model Y 共 20 款模型。"""
-    run = rso.start_command("sh /home/tesla/arc10-install.sh remove", 120)
+    """删除 ARC10 V2 模型：body.car 指定 MODEL_Y / MODEL_3，缺省全部删除。"""
+    car = _arc10_car(body)
+    cmd = "sh /home/tesla/arc10-install.sh remove" + (" " + car if car else "")
+    run = rso.start_command(cmd, 120)
     return (200 if run.get("ok") else 400), {
         "ok": run.get("ok"), "exec": run,
         "message": run.get("message") or "ARC10 模型删除任务已启动",
@@ -984,6 +1068,7 @@ ROUTES = {
     "/api/tailscale/prepare": api_tailscale_prepare,
     "/api/tailscale/bundle": api_tailscale_bundle,
     "/api/tailscale/reveal": api_tailscale_reveal,
+    "/api/update/check": api_update_check,
     "/api/rootssh/nics": api_rootssh_nics,
     "/api/rootssh/start": api_rootssh_start,
     "/api/rootssh/stop": api_rootssh_stop,
