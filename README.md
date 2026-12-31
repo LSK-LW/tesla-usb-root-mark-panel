@@ -1,6 +1,6 @@
 # Tesla USB Root · Mark 面板（Windows / macOS 一键版）
 
-> **本仓库是社区修改版**：已合并原版 **v1.0.9**（应用商店按钮修复 / 检查更新 / 车辆模型 ARC 10 V2），并在其上保留本仓库的三项修复：实时摄像头补丁按符号表定位、补丁写入回读校验（含 `QtCarServer` 占用规避）、开机自动恢复时补写实时摄像头五键。详见 [`MODIFICATIONS.md`](MODIFICATIONS.md)。
+> **本仓库是社区修改版**：已合并原版 **v1.0.9**（应用商店按钮修复 / 检查更新 / 车辆模型 ARC 10 V2），并在其上保留本仓库的修复：实时摄像头补丁按符号表定位、补丁写入回读校验（含 `QtCarServer` 占用规避）、开机自动恢复时补写实时摄像头五键、**「重启 + 插 U 盘」能真正跑完的自动恢复**（哨兵 / 实况 / 蓝牙栈闸门、EAP 兜底、PlaidBox 熔断告警）、AllPlay（CarPlay）改用 **2026.26.300.12 适配版**。详见 [`MODIFICATIONS.md`](MODIFICATIONS.md)。
 > 原作者与原版仓库：<https://github.com/981773252/tesla-usb-root-mark-panel>
 
 一个**运行在你自己电脑上的本地网页控制台**：做 Tesla USB Root U 盘、建立反连 SSH 隧道、在车机上一键安装 / 删除功能补丁与应用。

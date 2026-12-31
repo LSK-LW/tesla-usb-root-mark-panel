@@ -5,3 +5,6 @@ car/dist/
 rootssh_runtime/
 .DS_Store
 *.tmp
+*.bak
+*.bak-*
+*.log

@@ -55,6 +55,35 @@ $CG 47460321 18 c5f857c06685c90f85b2010000c5fa114318 c7431800007a449090909090909
 $CG 47460353 18 c5f857c06685c90f8582010000c5fa11431c c7431c00007a449090909090909090909090
 $CU 4706215 5 e8a474e3ff b801000000
 "
+# EAP「无模块·sdv 开关法」（来源 tesla-rootssh 的 eap_mod）：
+# 把 libQtCarUtils 里 CarConfigChangeProcessRestarter::restartProcess 的首字节 41 换成 c3
+# （函数一进来就 ret），使「写 VAPI_autopilot=Enhanced → 被网关抹回 → 再写」不再触发
+# QtCar 进程重启循环（rootssh issue #16：约 19 秒一轮）。
+# 关键差异：rootssh 原版另开 libUtils.eap.patch，与 summon 的 libUtils.patch 是两份文件，
+# 却 bind 到同一个 /usr/tesla/UI/lib/libQtCarUtils.so.1.0.0 —— 后挂的会把先挂的整个遮掉。
+# 这里两处偏移（EAP 4704928 / summon 4706215）共用同一份 $CU，谁都不会失效。
+EAP_SITES="
+$CU 4704928 1 41 c3
+"
+EAPDIR=/home/thirdparty/eap-patch
+EAPS=$EAPDIR/eap-keepalive.sh
+EAPLOG=$EAPDIR/eap.log
+EAPPID=/tmp/eap-keepalive.pid
+EAPORIG=$EAPDIR/original.properties
+EAPDIS=$EAPDIR/disabled
+EAPCONF=$EAPDIR/eap.conf
+EAPWATCH="VAPI_autopilot FEATURE_dasLaneSupportSystemEnabled FEATURE_dasDriveOnNavEnabled "
+EAPWATCH="$EAPWATCH FEATURE_dasDriveOnNavMapsOkay FEATURE_enableTeslaLanePositionAlgo "
+EAPWATCH="$EAPWATCH FEATURE_useWayLaneProb FEATURE_actuallySmartSummonEnabled "
+EAPWATCH="$EAPWATCH FEATURE_teslaAutoparkDisabled"
+# AllPlay 无线 CarPlay —— 300.12 适配版（来源 14cc/allplay-300.12-ssh）
+# 新版常驻 /home/tesla/allplay-300.12，restore.sh 启、rollback.sh 回滚。
+# 面板原实现走 /var/car-menu/allplay-tesla-deploy.tar.gz → /tmp/allplay-tesla + restart_media.sh，
+# 那份 libAllPlayView.so 没有按 2026.26.300.12 重定位，图标注入不到应用栏，故卡片改指这里。
+APNEW=/home/tesla/allplay-300.12
+APNEW_LIB=$APNEW/allplay-tesla/apps/AllPlayView/libAllPlayView.so
+APNEW_LIB_SHA=65057368d4b2d8d26c00e5a610acbd742d4fc7dc2cb47237ce39563979ca75f1
+APNEW_FLAG=$APNEW/.enabled   # 存在=面板点过启动，开机由 autorestore.sh 自动 restore
 AUTOSHIFT_SITES="
 $CG 63861024 4 4883ec08 b001c390
 $CG 63861072 4 55534883 b001c390
@@ -277,8 +306,214 @@ setprot(){ dbus-send --system --print-reply --dest=com.tesla.CenterDisplayDbus /
 setall(){ setprot "$1" "$2"; sdv "$1" "$2"; }
 dv(){ dbus-send --system --print-reply=literal --dest=com.tesla.Debug /Debug com.tesla.Debug.get_data_value string:"$1" 2>/dev/null | tail -1 | tr -d ' \r\n'; }
 yesno(){ [ "$1" = "true" ] && echo ON || echo OFF; }
+# ---------- AllPlay（300.12 适配版） ----------
+allplay_present(){ [ -f "$APNEW/restore.sh" ] && [ -d "$APNEW/allplay-tesla" ]; }
+allplay_bt_src(){ grep ' /usr/bin/bt-type ' /proc/self/mountinfo 2>/dev/null | awk '{print $4}' | head -1; }
+allplay_procs(){
+  n=0
+  for p in carplay-supervisor carplay-allplay carplay-view allplay-rootd; do
+    pgrep -f "$p" >/dev/null 2>&1 && n=$((n+1))
+  done
+  echo "$n"
+}
+allplay_kill_old(){
+  for n in carplay-supervisor carplay-allplay carplay-view allplay-rootd allplay-usb; do
+    pkill -f "$n" 2>/dev/null || true
+  done
+  sleep 2
+  rm -rf /tmp/allplay-tesla
+}
+allplay_verify(){
+  n=$(allplay_procs); bt=$(allplay_bt_src)
+  echo "   进程 ${n}/4 · 蓝牙栈=$([ -n "$bt" ] && echo "bluez($(basename "$bt"))" || echo 原厂qca)"
+  [ "$n" -ge 3 ] || { echo "   !! 进程起不来，看车机 /tmp 日志与 dmesg"; return 1; }
+}
+
 appstore_up(){ pgrep -f appstore-daemon >/dev/null 2>&1; }
 carplay_up(){ pgrep -f carplay-supervisor >/dev/null 2>&1; }
+
+# ---------- EAP（无模块·sdv 开关法） ----------
+# 目标路径上可能已经叠了 3~4 层历史 bind（同一个库被反复挂载），此时 ensure_patch_mounts
+# 会因为「已有挂载」直接跳过，结果生效的是最上层那份旧副本。所以先全部卸掉再只挂一层。
+mount_fresh(){
+  src="$1"; dst="$2"
+  i=0
+  while grep -q " $dst " /proc/self/mountinfo 2>/dev/null; do
+    umount "$dst" 2>/dev/null || umount -l "$dst" 2>/dev/null || break
+    i=$((i+1)); [ "$i" -gt 8 ] && break
+  done
+  [ -f "$src" ] || { echo "!! 缺少补丁副本 $src"; return 1; }
+  mount --bind "$src" "$dst" 2>/dev/null || { echo "!! 挂载 $dst 失败"; return 1; }
+  mount -o remount,bind,exec,nosuid,nodev "$dst" 2>/dev/null
+  n=$(grep -c " $dst " /proc/self/mountinfo 2>/dev/null)
+  echo "   已重挂 $(basename "$dst")（层数=$n，源=$src）"
+  [ "$n" = 1 ] || { echo "!! 挂载层数异常：$n"; return 1; }
+}
+
+# 把 keepalive 写到 /home（/var 会被一键恢复整目录删掉，重启也不保留）
+eap_deploy(){
+  mkdir -p "$EAPDIR" || return 1
+  cat > "$EAPS" <<'EAPKA'
+#!/bin/sh
+# eap-keepalive.sh —— tesla-rootssh「无 EAP 模块·sdv 开关法」的车侧保持循环
+# 每 5 秒核对并写回 VAPI_autopilot 与 7 个 FEATURE 开关；被网关抹回时按 30/60/120/300 秒
+# 退避，连续 4 次后停手并落 gaveup 标记，避免写风暴。不修改任何 /usr 原件。
+D=/home/thirdparty/eap-patch
+LOG=$D/eap.log
+ORIG=$D/original.properties
+CONF=$D/eap.conf
+PIDF=/tmp/eap-keepalive.pid
+SDV=/usr/local/bin/sdv
+LDVS=/usr/local/bin/ldvs
+[ -f "$D/disabled" ] && exit 0
+log(){ echo "$(date '+%m-%d %H:%M:%S') $*" >> "$LOG"; }
+rd(){ "$LDVS" 2>/dev/null | grep -E "^$1," | head -1 | cut -d, -f2; }
+setdv(){ cur=$(rd "$1"); [ "$cur" = "$2" ] && return 0; "$SDV" "$1" "$2" >/dev/null 2>&1; }
+# 只记录 EAP 真正会改的键。原写法 grep 全部 FEATURE_*，回退时会一口气写回 326 项，
+# 顺手改动一堆与本功能无关的开关（实测 2026-12-31）。
+WATCH="VAPI_autopilot FEATURE_dasLaneSupportSystemEnabled FEATURE_dasDriveOnNavEnabled FEATURE_dasDriveOnNavMapsOkay FEATURE_enableTeslaLanePositionAlgo FEATURE_useWayLaneProb FEATURE_actuallySmartSummonEnabled FEATURE_teslaAutoparkDisabled"
+record_orig(){
+  [ -f "$ORIG" ] && return 0
+  _t="$ORIG.tmp"; : > "$_t"
+  for k in $WATCH; do
+    v=$(rd "$k")
+    [ -n "$v" ] && echo "$k=$v" >> "$_t"
+  done
+  n=$(wc -l < "$_t" 2>/dev/null || echo 0)
+  if [ "$n" -ge 2 ]; then
+    mv "$_t" "$ORIG"; log "recorded original -> $ORIG ($n keys)"
+  else
+    rm -f "$_t"; log "record_orig 放弃：只读到 $n 个键"
+  fi
+}
+trim(){
+  [ -f "$LOG" ] || return 0
+  [ "$(wc -c < "$LOG" 2>/dev/null || echo 0)" -gt 200000 ] || return 0
+  tail -200 "$LOG" > /tmp/eap.log.t 2>/dev/null && cat /tmp/eap.log.t > "$LOG" 2>/dev/null
+}
+N=$D/.vapi.retry
+NEXT=$D/.vapi.next
+GAVE=$D/.vapi.gaveup
+vapi_guard(){
+  v=$1; n=$(cat "$N" 2>/dev/null || echo 0); now=$(date +%s); nx=$(cat "$NEXT" 2>/dev/null || echo 0)
+  case "$v" in
+    Enhanced|SelfDriving|2|3)
+      if [ "$n" -gt 0 ] && [ "$now" -ge "$nx" ]; then
+        echo 0 > "$N"; rm -f "$NEXT" "$GAVE"; log "VAPI_autopilot 保持 Enhanced，清零重试计数"
+      fi
+      return 0 ;;
+  esac
+  [ -f "$GAVE" ] && return 0
+  [ "$now" -lt "$nx" ] && return 0
+  if [ "$n" -ge 4 ]; then echo 5 > "$N"; : > "$GAVE"; log "VAPI_autopilot 连续被抹回 ${n} 次(was $v)：停手"; return 0; fi
+  "$SDV" VAPI_autopilot 2 >/dev/null 2>&1
+  n=$((n + 1)); echo "$n" > "$N"
+  case "$n" in 1) d=30 ;; 2) d=60 ;; 3) d=120 ;; *) d=300 ;; esac
+  echo $((now + d)) > "$NEXT"
+  log "set VAPI_autopilot 2 (was $v)；第 $n 次，${d}s 后再试"
+}
+once(){
+  record_orig
+  vapi_guard "$(rd VAPI_autopilot)"
+  for kv in FEATURE_dasLaneSupportSystemEnabled=true FEATURE_dasDriveOnNavEnabled=true \
+            FEATURE_dasDriveOnNavMapsOkay=true FEATURE_enableTeslaLanePositionAlgo=true \
+            FEATURE_useWayLaneProb=true FEATURE_actuallySmartSummonEnabled=true \
+            FEATURE_teslaAutoparkDisabled=false; do
+    setdv "${kv%%=*}" "${kv#*=}"
+  done
+  if [ -f "$CONF" ]; then
+    while IFS='=' read -r ck cv; do
+      [ "$cv" = "true" ] || continue
+      case "$ck" in
+        no_confirm_ulc)        setdv FEATURE_dasNoConfirmULCEnabled true ;;
+        speed_limit_from_signs) setdv FEATURE_enableSpeedLimitFromSigns true ;;
+      esac
+    done < "$CONF"
+  fi
+  trim
+}
+case "$1" in
+  --once) once ;;
+  *)
+    if [ -f "$PIDF" ]; then P=$(cat "$PIDF" 2>/dev/null); [ -n "$P" ] && kill -0 "$P" 2>/dev/null && exit 0; fi
+    echo $$ > "$PIDF"
+    while true; do [ -f "$D/disabled" ] && exit 0; once; sleep 5; done ;;
+esac
+EAPKA
+  [ -s "$EAPS" ] || { echo "!! keepalive 写入为空"; return 1; }
+  chmod 755 "$EAPS" || return 1
+  [ -f "$EAPCONF" ] || printf 'no_confirm_ulc=false\nspeed_limit_from_signs=false\n' > "$EAPCONF"
+  echo "   + 已写入 $EAPS（$(wc -c < "$EAPS") 字节）"
+}
+
+eap_once(){ /bin/sh "$EAPS" --once >/dev/null 2>&1; echo "   VAPI_autopilot=$(dv VAPI_autopilot) 基=$(dv VAPI_autopilotBase)"; }
+eap_start(){
+  rm -f "$EAPDIS"
+  P=$(cat "$EAPPID" 2>/dev/null)
+  if [ -n "$P" ] && kill -0 "$P" 2>/dev/null; then kill "$P" 2>/dev/null; sleep 1; fi
+  rm -f "$EAPPID"
+  setsid /bin/sh "$EAPS" >>"$EAPLOG" 2>&1 </dev/null &
+  sleep 1
+  P=$(cat "$EAPPID" 2>/dev/null)
+  if [ -n "$P" ] && kill -0 "$P" 2>/dev/null; then echo "   keepalive 已启动 pid=$P"; else echo "!! keepalive 启动失败"; return 1; fi
+}
+eap_stop(){
+  P=$(cat "$EAPPID" 2>/dev/null); [ -n "$P" ] && kill "$P" 2>/dev/null; rm -f "$EAPPID"
+  mkdir -p "$EAPDIR"; : > "$EAPDIS"
+  echo "   keepalive 已停止并置 disabled"
+}
+eap_revert_values(){
+  if [ ! -f "$EAPORIG" ]; then echo "   无 original.properties，跳过还原"; return 0; fi
+  n=0; skip=0
+  while IFS='=' read -r k v; do
+    [ -n "$k" ] || continue
+    hit=NO
+    for w in $EAPWATCH; do [ "$k" = "$w" ] && { hit=YES; break; }; done
+    if [ "$hit" = NO ]; then skip=$((skip+1)); continue; fi
+    if [ "$k" = VAPI_autopilot ]; then case "$v" in Basic) v=4 ;; Enhanced) v=2 ;; SelfDriving) v=3 ;; esac; fi
+    sdv "$k" "$v"; n=$((n+1))
+  done < "$EAPORIG"
+  if [ "$skip" -gt 0 ]; then
+    echo "   已还原 $n 项 EAP 键（跳过 $skip 项非 EAP 键）"
+  else
+    echo "   已还原 $n 项 EAP 键"
+  fi
+  rm -f "$EAPDIR/.vapi.retry" "$EAPDIR/.vapi.next" "$EAPDIR/.vapi.gaveup"
+}
+EAPHB="# === eap-keepalive autostart (mark-panel) ==="
+EAPHE="# === end eap-keepalive autostart ==="
+eap_hook_install(){
+  F=/home/tesla/fixip.sh
+  [ -f "$F" ] || { echo "   !! 无 fixip.sh，跳过开机钩子"; return 0; }
+  grep -q "$EAPHB" "$F" && { echo "   开机钩子已存在"; return 0; }
+  {
+    echo "$EAPHB"
+    echo "# 车机重启后自动拉起 eap-keepalive（放 /home 才不会被一键恢复清掉）"
+    echo "if [ ! -f $EAPDIS ]; then"
+    echo "  P=\$(cat $EAPPID 2>/dev/null)"
+    echo "  if [ -z \"\$P\" ] || ! kill -0 \"\$P\" 2>/dev/null; then"
+    echo "    setsid /bin/sh $EAPS >>$EAPLOG 2>&1 </dev/null &"
+    echo "  fi"
+    echo "fi"
+    echo "$EAPHE"
+  } > /tmp/eap.block || return 1
+  # 必须插在最后一个 exit 0 之前：fixip.sh 末行是 exit 0，直接追加永远执行不到
+  awk 'FNR==NR{ B[++nb]=$0; next }
+       { L[NR]=$0; if ($0 ~ /^[ \t]*exit 0[ \t]*$/) last=NR }
+       END{ for(i=1;i<=NR;i++){ if(i==last){ for(j=1;j<=nb;j++) print B[j] } print L[i] }
+            if(last==0){ for(j=1;j<=nb;j++) print B[j] } }' /tmp/eap.block "$F" > /tmp/fixip.new \
+    && cat /tmp/fixip.new > "$F" && rm -f /tmp/fixip.new /tmp/eap.block
+  grep -q "$EAPHB" "$F" && echo "   已写入开机钩子（插在最后一个 exit 0 之前）" || { echo "   !! 钩子写入失败"; return 1; }
+}
+eap_hook_remove(){
+  F=/home/tesla/fixip.sh
+  [ -f "$F" ] || return 0
+  grep -q "$EAPHB" "$F" || { echo "   无开机钩子"; return 0; }
+  awk -v b="$EAPHB" -v e="$EAPHE" '$0==b{st=1;next} $0==e{st=0;next} st==0{print}' "$F" > /tmp/fixip.new \
+    && cat /tmp/fixip.new > "$F" && rm -f /tmp/fixip.new
+  echo "   已移除开机钩子"
+}
+
 
 status_one(){
   g="$1"
@@ -333,7 +568,7 @@ apps_status(){
 }
 
 # ---------- 之前装过的功能 / 补丁仓库（面板 ② 配置表直接开关） ----------
-FEATURE_IDS="autoshift fsdcontrol summon theater horn livecam-car sentry wifihotspot lanesmooth mgr usbroot"
+FEATURE_IDS="autoshift fsdcontrol summon eap allplay theater horn livecam-car sentry wifihotspot lanesmooth mgr usbroot"
 
 patch_up(){ grep -q " /car-menu/$1 " /proc/self/mountinfo 2>/dev/null; }
 # bind 挂载在 /proc/mounts 里第一列只显示底层设备，必须用 mountinfo 的 root($4)+目标($5) 判定
@@ -361,6 +596,24 @@ feature_val(){
                     off) echo "未刷入·距离$(dv GUI_smartSummonLeashTravelMeters)m" ;;
                     *)  echo "部分刷入·需重装" ;;
                   esac ;;
+    eap)          st=$(sites_state "$EAP_SITES")
+                  mg=NO; mount_up "$CU" /usr/tesla/UI/lib/libQtCarUtils.so.1.0.0 && mg=YES
+                  run=NO; p=$(cat "$EAPPID" 2>/dev/null)
+                  [ -n "$p" ] && kill -0 "$p" 2>/dev/null && run=YES
+                  gave=NO; [ -f "$EAPDIR/.vapi.gaveup" ] && gave=YES
+                  case "$st" in
+                    on)  if [ "$run" = YES ] && [ "$mg" = YES ]; then
+                           echo "已刷入·keepalive运行·VAPI=$(dv VAPI_autopilot)(基$(dv VAPI_autopilotBase))$([ "$gave" = YES ] && echo '·写值已放弃')"
+                         else echo "已刷入·库$([ "$mg" = YES ] && echo 已挂载 || echo 未挂载)/keepalive$([ "$run" = YES ] && echo 运行 || echo 停)"; fi ;;
+                    off) echo "未刷入（已回退原厂）" ;;
+                    *)   echo "部分刷入·需重装" ;;
+                  esac ;;
+    allplay)      if allplay_present; then
+                    lib=$(sha256sum "$APNEW_LIB" 2>/dev/null | awk '{print $1}')
+                    ok=$([ "$lib" = "$APNEW_LIB_SHA" ] && echo 300.12适配 || echo 哈希不符)
+                    n=$(allplay_procs); bt=$(allplay_bt_src)
+                    echo "已装300.12版·库$ok·进程${n}/4·蓝牙栈$([ -n "$bt" ] && echo bluez || echo 原厂qca)·开机自启$([ -f "$APNEW_FLAG" ] && echo ON || echo OFF)"
+                  else echo "未安装（缺 $APNEW/restore.sh）"; fi ;;
     theater)      st=$(sites_state "$THEATER_SITES")
                   mg=NO; mount_up "$CG" /usr/tesla/UI/lib/libQtCarGUI.so.1.0.0 && mg=YES
                   case "$st" in
@@ -444,6 +697,31 @@ feature_on(){
                  o=$(apply_sites "$SUMMON_SITES" on) || { echo "$o"; return 1; }; echo "$o"
                  ensure_patch_mounts || return 1
                  restart_ui_if_changed "$o" ;;
+    eap)         echo ">> EAP 无模块开关法（tesla-rootssh eap_mod）：restartProcess 补丁 + 7 个开关 + keepalive"
+                 o=$(apply_sites "$EAP_SITES" on) || { echo "$o"; return 1; }; echo "$o"
+                 mount_fresh "$CU" /usr/tesla/UI/lib/libQtCarUtils.so.1.0.0 || return 1
+                 eap_deploy || return 1
+                 eap_once
+                 eap_start || return 1
+                 eap_hook_install
+                 restart_ui_if_changed "$o" ;;
+    allplay)     echo ">> AllPlay 300.12 适配版：校验库哈希 → 停旧版 → restore.sh 启动"
+                 allplay_present || { echo "!! 缺 $APNEW/restore.sh（先用仓库里的 allplay-ssh-install.sh 装包）"; return 1; }
+                 lib=$(sha256sum "$APNEW_LIB" 2>/dev/null | awk '{print $1}')
+                 if [ "$lib" != "$APNEW_LIB_SHA" ]; then
+                   echo "!! libAllPlayView.so 哈希不符：${lib:-缺失}"; echo "   期望 $APNEW_LIB_SHA"; return 1
+                 fi
+                 echo "   库校验 OK（libAllPlayView.so = 按 300.12 重定位版）"
+                 allplay_kill_old
+                 echo "   已停旧版并清理 /tmp/allplay-tesla"
+                 mkdir -p "$APNEW"; : > "$APNEW_FLAG"
+                 sh "$APNEW/restore.sh" 2>&1 | tail -12
+                 sleep 4
+                 if allplay_verify; then
+                   echo "   开机自启已登记（$APNEW_FLAG），重启后 autorestore.sh 会自动 restore"
+                 else
+                   rm -f "$APNEW_FLAG"; echo "   启动失败，已撤销开机自启登记"; return 1
+                 fi ;;
     theater)    echo ">> 安装行车观影 / 剧场补丁（12 处，逐点刷入，不影响其他补丁）"
                  o=$(apply_sites "$THEATER_SITES" on) || { echo "$o"; return 1; }; echo "$o"
                  ensure_patch_mounts || return 1
@@ -557,6 +835,19 @@ feature_off(){
     summon)      echo ">> 回退智能召唤仓库补丁（3 处，恢复原厂）"
                  o=$(apply_sites "$SUMMON_SITES" off) || { echo "$o"; return 1; }; echo "$o"
                  restart_ui_if_changed "$o" ;;
+    eap)         echo ">> 回退 EAP：停 keepalive / 按 original.properties 还原 / 撤 restartProcess 补丁 / 移除开机钩子"
+                 eap_stop
+                 eap_revert_values
+                 eap_hook_remove
+                 o=$(apply_sites "$EAP_SITES" off) || { echo "$o"; return 1; }; echo "$o"
+                 restart_ui_if_changed "$o" ;;
+    allplay)     echo ">> 回滚 AllPlay：rollback.sh 还原原车蓝牙栈 + 刷新 UI"
+                 allplay_present || { echo "!! 缺 $APNEW/rollback.sh"; return 1; }
+                 rm -f "$APNEW_FLAG"; echo "   已撤销开机自启登记"
+                 sh "$APNEW/rollback.sh" 2>&1 | tail -8
+                 allplay_kill_old
+                 /sbin/sv restart qtcar >/dev/null 2>&1; sleep 8
+                 echo "   已回滚，蓝牙栈=$(allplay_bt_src >/dev/null 2>&1 && allplay_bt_src || echo 原厂qca)" ;;
     theater)    echo ">> 回退行车观影 / 剧场补丁（12 处，仅恢复本功能原厂字节）"
                  o=$(apply_sites "$THEATER_SITES" off) || { echo "$o"; return 1; }; echo "$o"
                  restart_ui_if_changed "$o" ;;

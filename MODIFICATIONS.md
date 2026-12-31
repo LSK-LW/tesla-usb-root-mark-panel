@@ -5,18 +5,19 @@
 在其上保留本仓库针对「实时摄像头补丁写不进去 / 写进去也假成功 / 重启后被还原」这条链路的修复。
 原版许可证与署名保持不变（见 `LICENSE`）。
 
-## 0. 与原版 v1.0.9 的差异（仅 8 个文件）
+## 0. 与原版 v1.0.9 的差异（9 个文件）
 
 | 文件 | 差异 |
 | --- | --- |
 | `patches/sites.conf` | **默认表换成 2026.26.300.12 实车验证偏移**（原版仍是 200.11 的旧偏移） |
 | `scripts/relocate_patches.py` | 新增 ELF64 符号表定位（原版仍是硬编码偏移） |
-| `scripts/mark-apps.sh` | `putb` 不吞错、`srv_quiesce`、回读校验、livecam 五键判定、补回 `;;` |
-| `rootssh/fixip.template.sh` | 恢复块补写实时摄像头五键并拉起 `hermes-livestream` |
+| `scripts/mark-apps.sh` | `putb` 不吞错、`srv_quiesce`、回读校验、livecam 五键判定、补回 `;;`；新增 `feature allplay on/off/status`（300.12 适配版） |
+| `scripts/autorestore.sh` | 日志路径改 `/home/tesla/autorestore.log`、哨兵三值、EAP 兜底、PlaidBox 熔断告警、AllPlay 闸门 |
+| `rootssh/fixip.template.sh` | 恢复块补写实时摄像头五键并拉起 `hermes-livestream`；补哨兵 / EAP / 熔断段，内嵌 `autorestore.sh` 与 `scripts/autorestore.sh` 逐字节一致 |
 | `rootssh_kit.py` | LF 强制写出、极简信标、stdin 接 `DEVNULL`、`tunnel_up()` 真实探活、缓存 |
 | `rootssh_ops.py` | 安装 PlaidBox 后不再传 `--no-reload`（与 v1.0.6 行为一致） |
 | `app.py` | 补 `/api/rootssh/car-kit/state` 的 POST 路由 |
-| `ui/index.html` | 隧道状态不用过期快照拦按钮、全局轮询、恢复状态检查按钮 |
+| `ui/index.html` | 隧道状态不用过期快照拦按钮、全局轮询、恢复状态检查按钮、AllPlay 卡片换 300.12 版 |
 
 ## 1. 默认补丁表切到 2026.26.300.12
 
@@ -74,6 +75,47 @@
   避免把本地 Python 运行时（约 34 MB）和密钥目录 `rootssh_runtime/`（`id_tesla`、`id_rev`、`host_rev_key`、
   `fixip_token`）上传到仓库。
 
+## 7. AllPlay（无线 CarPlay）改用 2026.26.300.12 适配版
+
+- 原版 `mark-apps.sh` 的 `carplay` 分支走 `/var/car-menu/allplay-tesla-deploy.tar.gz` → 解到 `/tmp/allplay-tesla` → `restart_media.sh`。
+  那份 `libAllPlayView.so` 没有按 300.12 重定位，图标注入不到应用栏，表现为「装上了但看不到」。
+- 新增 `feature allplay on|off|status`，对接 [14cc/allplay-300.12-ssh](https://github.com/14cc/allplay-300.12-ssh)：
+  - `on`：先校验 `/home/tesla/allplay-300.12/allplay-tesla/apps/AllPlayView/libAllPlayView.so` 的 SHA-256，
+    不符即中止且不动车上任何文件；通过后停旧版进程、删 `/tmp/allplay-tesla`、写 `.enabled` 标记、跑 `restore.sh`，
+    最后 `allplay_verify` 复核，失败自动撤销标记回滚。
+  - `off`：删标记 → `rollback.sh` → 停进程 → `sv restart qtcar`。
+  - `status`：输出「已装 300.12 版 / 库 300.12 适配 / 进程 N/4 / 蓝牙栈 qca 或 bluez / 开机自启 ON 或 OFF」。
+- `autorestore.sh` 里改为「新版优先 + `.enabled` 闸门，旧包只在新版缺失时兜底」，所以开机不会把旧版又拉开。
+- ⚠️ `restore.sh` 会把前排蓝牙栈从 `qca-tcu` 切到 `bluez-tcu`，切换期间**手机钥匙 / 蓝牙电话短暂不可用**；
+  面板只提供按钮，不会替你自动点。
+
+## 8. 「重启 + 插 U 盘」真正能跑完的自动恢复
+
+这条链路原先有两个致命 bug，导致「面板显示开着、实际没恢复」：
+
+- **日志路径**：旧版 `autorestore.sh` 是 `exec >> /var/tmp/autorestore.log`，而本固件根本没有 `/var/tmp` 目录，
+  重定向失败会让整支脚本立即退出 —— 等于自动恢复从未执行。已改为 `/home/tesla/autorestore.log`。
+- **模板反杀**：`fixip.sh` 每次运行都用内嵌 heredoc **重写** `autorestore.sh`，而模板里停的是旧版恢复块、也没有 EAP 钩子，
+  手工修好的车机版本插一次盘就被覆盖回去。现模板与本仓库 `scripts/autorestore.sh` **逐字节一致**（132 行，
+  SHA-256 `27ce42a8…`），且不再依赖 `/var/tmp`。
+
+同时补齐三个缺口：
+
+- **哨兵三值**：`GUI_sentryModeDefaultRequest` / `GUI_sentryModeCameraDetection` / `GUI_sentryModeUserAgreement`
+  在 `/var/etc/datavalues/` 里并不持久，重启回默认。恢复时按 `feature-state/sentry.on` 标记重写，并补建
+  `/tmp/dashcam/remote_dashcam_enabled`。
+- **EAP 兜底**：`feature-state/eap.disabled` 不存在且 `/tmp/eap-keepalive.pid` 不活时 `setsid` 拉起
+  `/home/thirdparty/eap-patch/eap-keepalive.sh`，与 `fixip.sh` 里的钩子互为幂等（谁先跑另一个空转）。
+- **PlaidBox 熔断告警**：应用商店的 `check_usb_safe_mode`（U 盘根有 `PLAIDBOX_SAFE_MODE`）与 `crash_count >= 2`
+  熔断，原先被 `| tail -1` 吞掉。现在捕获输出，命中 `USB kill-switch` / `Breaker is tripped` 时**只告警不自动
+  `--force`**，并提示手动 `enable --force`。
+
+故意**不**放进自动恢复的四项：`sshd 2222` / 反向隧道 / `revwatch.sh`（属 `fixip.sh` 通道，重复拉会打架）、
+崩溃熔断不自动 `--force`、`mark-apps-bundle` 完整性不校验、WiFi 热点开关状态不恢复。
+
+排查建议：`sh /home/tesla/restore-status.sh` 看跑没跑完；日志末尾应出现
+`sentry values: GUI_sentryModeDefaultRequest=true` 与 `livecam values: …=true`。
+
 ## 已知限制
 
 - 补丁偏移只对生成时用的固件有效。换固件（含从 300.12 回退到 200.11）必须重新跑
@@ -81,4 +123,6 @@
 - 300.12 下自动换挡 / 行车观影 / 行车喇叭 / FSD 控制四组暂未定位（原厂字节不唯一），
   需要人工核对符号后才能补齐。
 - 车机 UI 重启会把 `GUI_sentryModeState` 从 `Idle` 打回 `Off`，需要重新置为非 `Off`。
+- `autorestore.sh` 里的 livecam 六键是**无条件**写 `true`（不跟 `livecam-car.on` 标记），所以关掉实时摄像头后开机仍会被写回；
+  如需收窄，把那段包进 `[ -f /var/car-menu/feature-state/livecam-car.on ]` 闸门即可。
 - 中国区 App 显示实时画面还受 App 侧 `isCNUser` 门控，只改车机不够。

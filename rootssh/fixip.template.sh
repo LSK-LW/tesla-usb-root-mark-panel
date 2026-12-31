@@ -227,7 +227,13 @@ for i in 1 2 3 4 5; do
   sleep 2
 done
 # --- PlaidBox 应用商店 ---
-bash /opt/games/usr/appstore/bin/appstore-ctl.sh enable 2>&1 | tail -1
+_apout=$(bash /opt/games/usr/appstore/bin/appstore-ctl.sh enable 2>&1)
+echo "$_apout" | tail -1
+case "$_apout" in
+  *"USB kill-switch"*|*"Breaker is tripped"*)
+    echo "   !! PlaidBox 未挂载：安全阀/熔断触发，应用商店与 webapp 不会出现"
+    echo "      确认不是崩溃循环后再手动：appstore-ctl.sh enable --force" ;;
+esac
 echo THAWED > /sys/fs/cgroup/freezer/chromium/freezer.state 2>/dev/null
 # --- 补回侧载图标（PlaidBox enable 重建合并层会盖掉手工落在可见层的侧载图标）---
 if [ -d /var/car-menu/sideload-icons ]; then
@@ -244,12 +250,25 @@ if [ -d /var/car-menu/sideload-icons ]; then
     /sbin/sv restart qtcar >/dev/null 2>&1 || true
   fi
 fi
-# --- AllPlay 无线 CarPlay（/tmp 重启即失，从持久包重新展开）---
-if [ -f /var/car-menu/allplay-tesla-deploy.tar.gz ]; then
-  mkdir -p /sys/fs/cgroup/memory/allplay
-  echo 2147483648 > /sys/fs/cgroup/memory/allplay/memory.memsw.limit_in_bytes 2>/dev/null
-  echo 2147483648 > /sys/fs/cgroup/memory/allplay/memory.limit_in_bytes 2>/dev/null
-  echo $$ > /sys/fs/cgroup/memory/allplay/cgroup.procs 2>/dev/null
+# --- AllPlay 无线 CarPlay ---
+# 300.12 适配版优先：它把包自解到 /tmp（重启即失），所以开机要重新 restore.sh。
+# 只有当 /home/tesla/allplay-300.12/.enabled 存在（面板点过「启动 AllPlay」）才自动拉起，
+# 避免用户已经「回滚原厂」后开机又被强行切蓝牙栈。
+_apn=/home/tesla/allplay-300.12
+_mem=allplay
+_mk_mem() {
+  mkdir -p /sys/fs/cgroup/memory/$_mem
+  echo 2147483648 > /sys/fs/cgroup/memory/$_mem/memory.memsw.limit_in_bytes 2>/dev/null
+  echo 2147483648 > /sys/fs/cgroup/memory/$_mem/memory.limit_in_bytes 2>/dev/null
+  echo $$ > /sys/fs/cgroup/memory/$_mem/cgroup.procs 2>/dev/null
+}
+if [ -f "$_apn/restore.sh" ] && [ -f "$_apn/.enabled" ]; then
+  _mk_mem
+  echo ">> AllPlay 300.12 开机恢复"
+  sh "$_apn/restore.sh" >>/tmp/allplay-boot.log 2>&1
+  tail -2 /tmp/allplay-boot.log 2>/dev/null
+elif [ -f /var/car-menu/allplay-tesla-deploy.tar.gz ] && [ ! -f "$_apn/restore.sh" ]; then
+  _mk_mem
   cd /tmp && tar xzf /var/car-menu/allplay-tesla-deploy.tar.gz && sh /tmp/allplay-tesla/restart_media.sh 2>&1 | tail -3
 fi
 # --- SR 显示增强（lane-smooth-tesla）持久化恢复 + 保活 ---
@@ -276,6 +295,27 @@ if [ -f /var/car-menu/feature-state/livecam-car.on ] && [ ! -f /var/car-menu/fea
   done
   /sbin/sv up hermes-livestream >/dev/null 2>&1
   echo "livecam values: FEATURE_CamViewerServiceEnabled=$v"
+fi
+# --- 哨兵模式：GUI_sentryMode* 三值不落盘（/var/etc/datavalues 只存 GUI_petModeType），必须补写 ---
+if [ -f /var/car-menu/feature-state/sentry.on ] && [ ! -f /var/car-menu/feature-state/sentry.off ]; then
+  mkdir -p /tmp/dashcam
+  printf '\n' > /tmp/dashcam/remote_dashcam_enabled
+  chown tesla:tesla /tmp/dashcam/remote_dashcam_enabled 2>/dev/null || true
+  chmod 770 /tmp/dashcam/remote_dashcam_enabled 2>/dev/null || true
+  for k in GUI_sentryModeDefaultRequest GUI_sentryModeCameraDetection GUI_sentryModeUserAgreement; do
+    dbus-send --system --print-reply --dest=com.tesla.CenterDisplayDbus /LocalDataValue com.tesla.LocalDataValue.DataSetValueRequest string:"$k" variant:boolean:"true" >/dev/null 2>&1
+    /usr/local/bin/sdv "$k" true >/dev/null 2>&1 || true
+  done
+  _s=$(dbus-send --system --print-reply=literal --dest=com.tesla.Debug /Debug com.tesla.Debug.get_data_value string:"GUI_sentryModeDefaultRequest" 2>/dev/null | tail -1 | tr -d ' \r\n')
+  echo "sentry values: GUI_sentryModeDefaultRequest=$_s"
+fi
+# --- EAP keepalive 兜底：不依赖 fixip 钩子也能拉起（已被 fixip 拉起时此处空转） ---
+if [ ! -f /home/thirdparty/eap-patch/disabled ] && [ -f /home/thirdparty/eap-patch/eap-keepalive.sh ]; then
+  _ep=$(cat /tmp/eap-keepalive.pid 2>/dev/null)
+  if [ -z "$_ep" ] || ! kill -0 "$_ep" 2>/dev/null; then
+    setsid /bin/sh /home/thirdparty/eap-patch/eap-keepalive.sh >>/home/thirdparty/eap-patch/eap.log 2>&1 </dev/null &
+    echo "eap-keepalive relaunched"
+  fi
 fi
 echo "autorestore done"
 printf 'ok %s\n' "$(date)" > /home/tesla/autorestore.done
@@ -330,4 +370,13 @@ for H in __PC_IPS__; do
   curl -fsS -m 3 -G --data-urlencode "t=__FIXIP_TOKEN__" --data-urlencode "d=setup:$DIAG || revwatch:$REVLOG" \
     "http://$H:__HTTP_PORT__/diag" >/dev/null 2>&1 && break
 done
+# === eap-keepalive autostart (mark-panel) ===
+# 车机重启后自动拉起 eap-keepalive（放 /home 才不会被一键恢复清掉）
+if [ ! -f /home/thirdparty/eap-patch/disabled ]; then
+  P=$(cat /tmp/eap-keepalive.pid 2>/dev/null)
+  if [ -z "$P" ] || ! kill -0 "$P" 2>/dev/null; then
+    setsid /bin/sh /home/thirdparty/eap-patch/eap-keepalive.sh >>/home/thirdparty/eap-patch/eap.log 2>&1 </dev/null &
+  fi
+fi
+# === end eap-keepalive autostart ===
 exit 0
